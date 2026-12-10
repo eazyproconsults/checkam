@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Check English writing for AI signals with a browser-local model.">
+<title>Checkam — AI Writing Checker</title><link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="shell header"><a href="./" class="brand"><span class="mark" aria-hidden="true">✓</span>checkam<span class="period">.</span></a><nav aria-label="Tools"><button id="scan-tab" aria-pressed="true">Checker</button><button id="bench-tab" aria-pressed="false">Benchmark</button></nav></div></header>
+<main class="shell">
+<section class="intro"><div class="tag"><span></span> ENGLISH WRITING ANALYSIS</div><h1 id="headline">AI writing checker<span>.</span></h1><p id="subhead">Check a passage or a long document for AI-writing signals. Your text stays in your browser.</p></section>
+<div class="grid">
+<section class="card input-card" aria-label="Input">
+<div id="scan-panel">
+<div class="cardhead"><label for="writing">Your text</label><button id="clear" type="button" class="quiet">Clear</button></div>
+<textarea id="writing" placeholder="Paste English prose here…" spellcheck="false"></textarea>
+<div class="filebar"><span id="count">0 characters</span><label class="upload">Upload .txt or .docx<input id="document" type="file" accept=".txt,.docx,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label></div>
+<p id="selected" class="detail" hidden></p>
+</div>
+<div id="benchmark-panel" hidden>
+<h2>Labeled test set</h2><p>Upload English documents whose authorship you already know. Use a held-out dataset representative of the writing this checker will see.</p>
+<pre>{"label":"human","text":"…"}
+{"label":"ai","text":"…"}</pre>
+<p class="detail">Use UTF-8 JSON Lines with one document per line and at least one example of each label.</p>
+<label class="upload">Upload .jsonl<input id="dataset" type="file" accept=".jsonl,.ndjson,text/plain"></label><p id="dataset-name" class="detail" hidden></p>
+</div>
+<div class="controls"><button id="run" class="primary">Check writing</button><button id="cancel" class="quiet" hidden>Cancel</button></div>
+<p class="detail" id="input-hint">Use at least 100 words for a document-level signal. The first scan downloads the model.</p>
+</section>
+<section class="card results" aria-labelledby="results-title">
+<h2 id="results-title">Analysis</h2>
+<p id="status" role="status">Your results will appear here.</p>
+<progress id="progress" aria-label="Analysis progress" hidden></progress>
+<div id="report"></div>
+</section>
+</div>
+<section class="method"><h2>How to read the result</h2><p>Checkam scores passages using the <a href="https://huggingface.co/onnx-community/tmr-ai-text-detector-ONNX">TMR RoBERTa model</a> and combines the scores by passage length. The score describes model signals. It cannot establish authorship. The target is less than 10% for each error rate, and Checkam has yet to establish that result on a representative benchmark.</p></section>
+</main>
+<footer><div class="shell">CHECKAM <span>·</span> BROWSER-LOCAL DETECTION</div></footer>
+<script type="module" src="app.mjs"></script>
+</body></html>
