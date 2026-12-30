@@ -126,8 +126,8 @@ function syncDocTypeUI() {
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-pressed', String(active));
   }
-  // Off by default for dissertations, where trimming could drop real content
-  $('opt-trim-tricolons').checked = state.prefs.docType !== 'dissertation';
+  // Off by default for dissertations and general writing, where trimming could drop real list items
+  $('opt-trim-tricolons').checked = state.prefs.docType === 'article';
 }
 
 function syncQuickAiFields() {
@@ -233,13 +233,13 @@ document.addEventListener('beforematch', event => {
 
 /* ==================== TEXT & ANALYSIS PIPELINE ==================== */
 function pushUndoSnapshot(prevText) {
-  if (prevText === state.text) return;
+  if (state.undoStack.at(-1) === prevText) return;
   state.undoStack.push(prevText);
   if (state.undoStack.length > 30) state.undoStack.shift();
 }
 
 function setDraftText(nextText, { recordUndo = false, diffBaseline = null, diffNote = '', diffChanges = [], filename } = {}) {
-  if (recordUndo) pushUndoSnapshot(state.text);
+  if (recordUndo && nextText !== state.text) pushUndoSnapshot(state.text);
   if (diffBaseline !== null) {
     state.diffBefore = diffBaseline;
     state.diffSummary = diffNote;

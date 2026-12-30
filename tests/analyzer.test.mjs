@@ -329,3 +329,68 @@ test('localHumanizePass trims tricolons by default in articles but not in disser
   assert.match(run('dissertation', { trimTricolons: true }), /farmers and brokers/);
   assert.match(run('article'), /farmers and brokers/);
 });
+
+test('phrasal verb replacements and consonant+y verbs inflect grammatically', () => {
+  assert.equal(sweep('Clinics are unlocking new revenue.'), 'Clinics are opening up new revenue.');
+  assert.equal(sweep('Clinics unlocked new revenue.'), 'Clinics opened up new revenue.');
+  assert.equal(sweep('The portal unlocks new revenue.'), 'The portal opens up new revenue.');
+
+  const navText = 'Teams are navigating tough rules.';
+  const nav = analyzeHumanTouch(navText).findings.find(f => f.ruleId === 'pw-navigate');
+  assert.equal(applyFix(navText, nav, 'work through'), 'Teams are working through tough rules.');
+
+  const levPast = 'Teams leveraged the grant.';
+  const levPastF = analyzeHumanTouch(levPast).findings.find(f => f.ruleId === 'pw-leverage');
+  assert.equal(applyFix(levPast, levPastF, 'apply'), 'Teams applied the grant.');
+
+  const levPres = 'The clinic leverages the grant.';
+  const levPresF = analyzeHumanTouch(levPres).findings.find(f => f.ruleId === 'pw-leverage');
+  assert.equal(applyFix(levPres, levPresF, 'apply'), 'The clinic applies the grant.');
+});
+
+test('tricolon detector skips proper nouns, acronyms, and function words, and General writer leaves lists intact by default', () => {
+  const realLists = [
+    'Reconciliation spanned Twa, Hutu, and Tutsi communities alongside Yoruba, Akan, and Kongo traditions.',
+    'Grant partners included Good, DRK, and Rockefeller, serving schools, NGOs, and corporates.',
+    'Review indemnity, documentation, and the contract before any test, scan, and any follow-up.'
+  ].join('\n\n');
+
+  const art = analyzeHumanTouch(realLists, { docType: 'article' });
+  assert.equal(art.findings.filter(f => f.ruleId === 'tricolon').length, 0);
+
+  // Lowercase / sentence-initial AI tricolons are still caught, and General writer keeps them unless opted in
+  const aiList = 'Fast, clean, and modern clinics serve patients every day.';
+  const genAnalysis = analyzeHumanTouch(aiList, { docType: 'general' });
+  assert.equal(genAnalysis.findings.filter(f => f.ruleId === 'tricolon').length, 1);
+  assert.equal(localHumanizePass(aiList, genAnalysis).text, aiList);
+  assert.match(localHumanizePass(aiList, genAnalysis, { trimTricolons: true }).text, /Fast and modern/);
+});
+
+test('protects Title-Cased rating labels ("Very High Priority") and statistical "robust" terms while still catching prose tells', () => {
+  const tableAndStats = [
+    'Risk Tier: Very High Priority',
+    'Survey Scale: Very Likely to return',
+    'Models used robust standard errors and robust regression checks.',
+    'However, costs are very high and this robust platform needs work.'
+  ].join('\n\n');
+
+  const analysis = analyzeHumanTouch(tableAndStats, { docType: 'dissertation' });
+  const swept = localHumanizePass(tableAndStats, analysis).text;
+
+  assert.ok(swept.includes('Very High Priority'), 'must preserve Title-Cased priority tier');
+  assert.ok(swept.includes('Very Likely to return'), 'must preserve Title-Cased Likert scale');
+  assert.ok(swept.includes('robust standard errors'), 'must preserve statistical term');
+  assert.ok(swept.includes('robust regression'), 'must preserve statistical term');
+  assert.ok(swept.includes('costs are high'), 'must still cut prose "very"');
+  assert.ok(swept.includes('reliable platform'), 'must still replace hype "robust"');
+});
+
+test('not-just-its symmetry match stops at em-dashes and does not swallow a later tricolon', () => {
+  const text = "It's not just software — it's a revolution — and it's fast, clean, and modern.";
+  const analysis = analyzeHumanTouch(text, { docType: 'article' });
+  const sym = analysis.findings.find(f => f.ruleId === 'not-just-its');
+  const tri = analysis.findings.find(f => f.ruleId === 'tricolon');
+  assert.ok(sym && sym.matchedText === "It's not just software — it's a revolution");
+  assert.ok(tri && tri.matchedText === 'fast, clean, and modern');
+});
+

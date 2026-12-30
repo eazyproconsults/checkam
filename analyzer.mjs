@@ -528,11 +528,15 @@ export function analyzeHumanTouch(rawText, options = {}) {
   }
 
   // 4. Power Words (Section 1.2 & 6)
+  const technicalRobustFollowers = /^\s+(?:standard\s+errors?|regressions?|estimators?|estimates?|variance|covariance|confidence\s+intervals?|statistics?|statistical|models?|checks?|tests?|methods?|inference|clustered|se\b|ols\b)/i;
   const powerWordMatches = [];
   for (const pw of POWER_WORDS) {
     pw.regex.lastIndex = 0;
     let m;
     while ((m = pw.regex.exec(text)) !== null) {
+      if (pw.word === 'robust' && technicalRobustFollowers.test(text.slice(m.index + m[0].length, m.index + m[0].length + 32))) {
+        continue;
+      }
       const added = addNonOverlapping(findings, {
         id: nextId('pw'),
         category: 'powerWord',
@@ -551,11 +555,16 @@ export function analyzeHumanTouch(rawText, options = {}) {
   }
 
   // 5. Vague Intensifiers (Checklist Section 6)
+  // Protect Title-Cased rating/Likert scale labels like "Very High Priority" or "Very Likely"
+  const titleScaleVery = /^Very\s+(?:High|Low|Good|Poor|Bad|Likely|Unlikely|Strong|Weak|Important|Satisfied|Dissatisfied|Frequent|Rare|Severe|Mild|Active|Effective|Small|Large)\b/;
   const vagueIntensifierMatches = [];
   for (const vi of VAGUE_INTENSIFIERS) {
     vi.regex.lastIndex = 0;
     let m;
     while ((m = vi.regex.exec(text)) !== null) {
+      if (vi.word === 'very' && titleScaleVery.test(text.slice(m.index, m.index + 24))) {
+        continue;
+      }
       const trimmedLen = m[0].trimEnd().length;
       const added = addNonOverlapping(findings, {
         id: nextId('intensifier'),
@@ -620,11 +629,35 @@ export function analyzeHumanTouch(rawText, options = {}) {
 
   // 7. Tricolons ("clear, concise, and compelling") (Section 1.4)
   const tricolonRegex = /\b([a-z]{3,}(?:-[a-z]+)?),\s+([a-z]{3,}(?:-[a-z]+)?),\s+and\s+([a-z]{3,}(?:-[a-z]+)?)\b/gi;
+  const tricolonStopwords = new Set([
+    'the', 'this', 'that', 'these', 'those', 'any', 'all', 'some', 'each', 'every',
+    'many', 'much', 'most', 'more', 'other', 'another', 'such', 'both', 'either', 'neither',
+    'his', 'her', 'its', 'our', 'their', 'your', 'own', 'non', 'not',
+    'for', 'with', 'from', 'into', 'onto', 'upon', 'over', 'under', 'about', 'between',
+    'through', 'during', 'before', 'after', 'above', 'below', 'who', 'whom', 'whose',
+    'which', 'what', 'where', 'when', 'how', 'are', 'was', 'were', 'has', 'have', 'had',
+    'can', 'may', 'will', 'shall', 'would', 'could', 'should', 'must', 'also', 'then',
+    'than', 'there', 'here', 'nothing', 'something', 'anything', 'everything', 'none',
+    'nobody', 'someone', 'anyone', 'everyone'
+  ]);
   let trm;
   const tricolons = [];
   // Academic prose lists three items for good reason, so there the flag is a prompt to look, not a penalty
   const tricolonsAdvisory = docType === 'dissertation';
   while ((trm = tricolonRegex.exec(text)) !== null) {
+    const [, w1, w2, w3] = trm;
+    // Skip determiner/function-word false matches ("indemnity, documentation, and the", "test, scan, and any")
+    if (
+      tricolonStopwords.has(w1.toLowerCase()) ||
+      tricolonStopwords.has(w2.toLowerCase()) ||
+      tricolonStopwords.has(w3.toLowerCase())
+    ) {
+      continue;
+    }
+    // Skip proper-noun & acronym enumerations ("Twa, Hutu, and Tutsi", "Good, DRK, and Rockefeller", "schools, NGOs, and corporates")
+    if (/^[A-Z]/.test(w2) || /^[A-Z]/.test(w3)) {
+      continue;
+    }
     tricolons.push({ text: trm[0], start: trm.index, end: trm.index + trm[0].length });
     addNonOverlapping(findings, {
       id: nextId('tricolon'),
@@ -641,7 +674,7 @@ export function analyzeHumanTouch(rawText, options = {}) {
         ? 'Advisory only, not counted in the score. Keep the list if all three items matter; trim it if one is there for rhythm.'
         : 'AI loves neat three-item lists. Cut to one or two concrete traits, or break the symmetry.',
       replacements: [
-        { label: `Trim to "${trm[1]} and ${trm[3]}"`, value: `${trm[1]} and ${trm[3]}`, safe: false }
+        { label: `Trim to "${w1} and ${w3}"`, value: `${w1} and ${w3}`, safe: false }
       ]
     });
   }
