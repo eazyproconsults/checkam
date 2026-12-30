@@ -1691,6 +1691,7 @@ dialog.modal::backdrop {
 /* ==================== DOCUMENT MODE & HUMANIZER PANEL ==================== */
 .segmented {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   padding: 3px;
   border-radius: 10px;

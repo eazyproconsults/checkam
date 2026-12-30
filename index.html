@@ -62,11 +62,12 @@
               <div class="segmented" role="group" aria-label="Document mode">
                 <button type="button" class="seg-btn active" data-doc-type="article" aria-pressed="true">Article / Blog</button>
                 <button type="button" class="seg-btn" data-doc-type="dissertation" aria-pressed="false">Dissertation / Academic</button>
+                <button type="button" class="seg-btn" data-doc-type="general" aria-pressed="false">General writer</button>
               </div>
               <button type="button" class="info-btn" interestfor="tip-doc-mode" popovertarget="tip-doc-mode" popovertargetaction="show" aria-label="About Document Mode">i</button>
               <div id="tip-doc-mode" class="info-popover" popover="hint" role="tooltip">
                 <strong>Document Mode</strong>
-                <p>Choose <em>Article / Blog</em> for web publishing (checks outbound &amp; internal links + headlines) or <em>Dissertation / Academic</em> to protect in-text citations like <code>(Author, 2023)</code> and APA DOI references.</p>
+                <p>Choose <em>Article / Blog</em> for web publishing (checks outbound &amp; internal links + headlines) or <em>Dissertation / Academic</em> to protect in-text citations like <code>(Author, 2023)</code> and APA DOI references. <em>General writer</em> checks the writing itself, with no house link domains and link checks off by default.</p>
               </div>
             </div>
             <button type="button" id="load-sample" class="btn btn-secondary btn-sm">Load sample</button>
@@ -579,6 +580,7 @@
         <label for="house-domains-input" class="field-label">Internal link domains (§4.5)</label>
         <p id="domains-hint" class="detail">Comma-separated domains counted as internal links. Pre-loaded with The African Exponent and Africa Rebirth.</p>
         <input id="house-domains-input" type="text" class="text-input" aria-describedby="domains-hint" value="africanexponent.com, africarebirth.com">
+        <label id="general-link-checks-row" class="checkbox-inline" hidden><input id="general-link-checks" type="checkbox"><span>Check links in General writer mode</span></label>
       </div>
 
       <div class="field-group">

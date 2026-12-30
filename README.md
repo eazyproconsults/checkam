@@ -23,6 +23,7 @@ Checkam checks English writing for AI signals and helps you edit drafts so they 
 - **Final Pass Skim Check (§6):** Inspects your headline, subheads scanned alone, and the first sentence of every paragraph.
 - **Fact-Check Verification Queue (§5):** Automatically extracts every number, stat, date, direct quote, vague attribution, and named entity into a check-off list.
 - **28-Point Ship-Ready Checklist (§6):** Live auto-evaluated checks paired with interactive human sign-off boxes.
+- **Document modes:** `Article / Blog` runs every check. `Dissertation / Academic` protects citations, and its tricolon flags are advisory only (not scored). `General writer` has no house link domains and leaves the link checks off; turn them on in settings.
 - **Voice & AI Assist (Optional):** Pick a house voice register (`Authoritative`, `Conversational`, `Academic`, `Playful`), copy a tailored Human Touch rewrite prompt for any LLM, or optionally supply your own Gemini API key in-browser for live full-draft rewriting.
 - **Browser-Local `.docx` & HTML Export:** Save humanized drafts directly as formatted Microsoft Word / Google Docs `.docx` files (`Times New Roman` 12pt 1.5x spacing in Dissertation mode, `Georgia` 11pt in Article mode), `.txt`, or print-ready HTML reports.
 - **Benchmark Mode:** Upload a labelled `.jsonl` dataset to measure false positives, false negatives, and uncertain results locally.
