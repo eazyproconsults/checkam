@@ -39,9 +39,10 @@ export async function readWord(file) {
     const node = walker.currentNode;
     if (node.localName === 't') parts.push(node.textContent);
     else if (node.localName === 'tab') parts.push('\t');
+    else if (node.localName === 'p') parts.push('\n\n');
     else parts.push('\n');
   }
-  const text = parts.join('').trim();
+  const text = parts.join('').replace(/\n{3,}/g, '\n\n').trim();
   if (!text) throw new Error('This Word document has no extractable text.');
   return text;
 }

@@ -1760,6 +1760,162 @@ dialog.modal::backdrop {
   flex-wrap: wrap;
 }
 
+/* ==================== ACCESSIBLE "i" INFO EXPLAINERS (TOGGLETIPS) ==================== */
+.mode-wrap,
+.label-with-info,
+.tabs-with-info,
+.inspector-top {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.inspector-top {
+  display: flex;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--edge);
+  padding-bottom: 10px;
+}
+
+.inspector-top .inspector-tabs {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.info-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  border: 1px solid var(--edge-strong);
+  background: var(--surface-elevated);
+  color: var(--text-muted);
+  font-family: "Newsreader", Georgia, serif;
+  font-style: italic;
+  font-weight: 700;
+  font-size: 12px;
+  line-height: 1;
+  padding: 0;
+  flex-shrink: 0;
+  --interest-delay-start: 0.16s;
+  interest-delay-start: var(--interest-delay-start);
+  --interest-delay-end: 0.12s;
+  interest-delay-end: var(--interest-delay-end);
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.info-btn:hover,
+.info-btn:focus-visible,
+.info-btn[aria-expanded="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+
+.info-popover[popover] {
+  width: min(310px, calc(100vw - 24px));
+  padding: 11px 13px;
+  border-radius: 11px;
+  border: 1px solid var(--edge-strong);
+  background: var(--surface-elevated);
+  color: var(--text);
+  box-shadow: var(--shadow-md);
+  font-family: "DM Sans", system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.48;
+  text-align: left;
+  font-weight: 400;
+}
+
+.info-popover strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+
+.info-popover p {
+  margin: 0;
+  color: var(--text);
+}
+
+.info-popover code {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 11.5px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--surface-inset);
+}
+
+@supports (position-area: block-end) {
+  .info-popover[popover] {
+    inset: auto;
+    margin: 6px 0;
+    position-area: block-end span-inline-end;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+/* ==================== DIFF CHANGE LOG & FILTERED PASSAGES ==================== */
+.diff-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.diff-toggle-label {
+  margin-top: 0;
+  font-size: 12.5px;
+}
+
+.diff-change-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--edge);
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.diff-chip {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 11.5px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--surface-inset);
+  border: 1px solid var(--edge);
+  color: var(--text-muted);
+}
+
+.diff-chip b {
+  color: var(--good);
+  font-weight: 600;
+}
+
+.diff-para {
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--edge);
+}
+
+.diff-para-label {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+
 @media (max-width: 1020px) {
   .score-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -97,8 +97,8 @@ export const TELL_CATEGORIES = {
 export const HOLLOW_OPENER_PATTERNS = [
   {
     id: 'in-todays-world',
-    regex: /\bIn today['’]s (?:fast[- ]paced |rapidly[- ]changing |modern |digital |interconnected |competitive )*(?:digital )?(?:world|era|landscape|economy|society|market)\s*,?/gi,
-    label: "In today's fast-paced world",
+    regex: /\bIn today['’]?s (?:fast[- ]paced |rapidly[- ]changing |global |modern |digital |interconnected |competitive )*(?:digital )?(?:world|era|landscape|economy|society|market)\s*,?/gi,
+    label: "In today's fast-paced / global world",
     advice: 'Cut this warm-up clause. Open directly on a specific fact, number, scene, or claim.',
     replacements: [{ label: 'Cut filler', value: '', safe: true }]
   },
@@ -111,12 +111,12 @@ export const HOLLOW_OPENER_PATTERNS = [
   },
   {
     id: 'important-to-note',
-    regex: /\bIt is (?:important|worth|crucial|essential|vital) to (?:note|remember|mention|recognize|understand) that\b/gi,
-    label: 'It is important to note that',
-    advice: 'Cut it or trim to "Note that". If a point is important, the claim itself should show why.',
+    regex: /\bIt (?:is|should be) (?:important|worth|crucial|essential|vital|noted|evident|clear|observed) (?:to (?:note|remember|mention|recognize|understand) )?that\b/gi,
+    label: 'It is important / evident to note that',
+    advice: 'Cut this throat-clearing lead-in. State the claim directly.',
     replacements: [
       { label: 'Cut lead-in', value: '', safe: true },
-      { label: 'Note that', value: 'Note that', safe: true }
+      { label: 'Note that', value: 'Note that', safe: false }
     ]
   },
   {
@@ -216,24 +216,68 @@ export const RETIRED_PHRASES = [
     replacements: [
       { label: 'mix of', value: 'mix of', safe: true }
     ]
+  },
+  {
+    id: 'in-order-to',
+    regex: /\bin order to\b/gi,
+    label: 'In order to',
+    advice: 'Wordy AI filler. Tighten directly to "to".',
+    replacements: [{ label: 'to', value: 'to', safe: true }]
+  },
+  {
+    id: 'due-to-the-fact',
+    regex: /\bdue to the fact that\b/gi,
+    label: 'Due to the fact that',
+    advice: 'Wordy boilerplate. Replace with "because".',
+    replacements: [{ label: 'because', value: 'because', safe: true }]
+  },
+  {
+    id: 'myriad-plethora',
+    regex: /\ba (?:myriad|plethora) of\b/gi,
+    label: 'A myriad / plethora of',
+    advice: 'Classic AI academic inflation. Use "many" or give the exact count.',
+    replacements: [{ label: 'many', value: 'many', safe: true }]
+  },
+  {
+    id: 'plays-pivotal-role',
+    regex: /\bplay(?:s|ed|ing)? a (?:pivotal|crucial|vital|key|central|significant) role in\b/gi,
+    label: 'Plays a pivotal/crucial role in',
+    advice: 'Replace inflated verb phrase with a direct verb like "shapes" or "drives".',
+    replacements: [
+      { label: 'shapes', value: 'shapes', safe: true },
+      { label: 'drives', value: 'drives', safe: false }
+    ]
+  },
+  {
+    id: 'underscores-importance',
+    regex: /\bunderscor(?:e|es|ed|ing) the importance of\b/gi,
+    label: 'Underscores the importance of',
+    advice: 'Overused AI academic cliché. Replace with "shows why" or "highlights".',
+    replacements: [{ label: 'highlights', value: 'highlights', safe: true }]
   }
 ];
 
 /**
- * Section 1.2 & 6: Single power words to retire / replace with specifics.
+ * Section 1.2 & 6: Single power words & inflated academic verbs to retire / replace with specifics.
  */
 export const POWER_WORDS = [
   { word: 'revolutionize', regex: /\brevolutioniz(?:e|es|ed|ing)\b/gi, replacements: ['reshape', 'change'], safe: true, advice: 'Name the actual operational change instead of claiming a revolution.' },
   { word: 'revolutionary', regex: /\brevolutionary\b/gi, replacements: ['new', 'unusual'], safe: false, advice: 'Name the actual change in concrete terms.' },
   { word: 'game-changer', regex: /\bgame[- ]chang(?:er|ers|ing)\b/gi, replacements: ['turning point', 'major shift'], safe: false, advice: 'Name the actual change in concrete terms.' },
-  { word: 'cutting-edge', regex: /\bcutting[- ]edge\b/gi, replacements: ['new', 'modern'], safe: false, advice: 'Name the specific technology, release, or method.' },
+  { word: 'cutting-edge', regex: /\bcutting[- ]edge\b/gi, replacements: ['modern', 'new'], safe: false, advice: 'Name the specific technology, release, or method.' },
   { word: 'unlock', regex: /\bunlock(?:s|ed|ing)?\b/gi, replacements: ['open up', 'use'], safe: true, advice: 'Replace hype verb with what actually happens.' },
   { word: 'leverage', regex: /\bleverag(?:e|es|ed|ing)\b/gi, replacements: ['use', 'apply'], safe: true, advice: 'Use plain English: "use" or "apply".' },
-  { word: 'seamless', regex: /\bseamless(?:ly)?\b/gi, replacements: ['smooth', 'direct'], safe: false, advice: 'Describe what works, for whom, and in what conditions.' },
-  { word: 'robust', regex: /\brobust\b/gi, replacements: ['reliable', 'durable'], safe: false, advice: 'Describe what makes it hold up under load or stress.' },
-  { word: 'scalable', regex: /\bscalable\b/gi, replacements: ['expandable'], safe: false, advice: 'Specify the scale (e.g., "handles 10x traffic" or "works across 12 markets").' },
+  { word: 'utilize', regex: /\butiliz(?:e|es|ed|ing)\b/gi, replacements: ['use', 'apply'], safe: true, advice: 'Academic AI favorite. "Use" is cleaner and more human than "utilize".' },
+  { word: 'facilitate', regex: /\bfacilitat(?:e|es|ed|ing)\b/gi, replacements: ['support', 'enable'], safe: true, advice: 'Prefer direct verbs like "support", "enable", or "help".' },
+  { word: 'seamless', regex: /\bseamless(?:ly)?\b/gi, replacements: ['smooth', 'direct'], safe: true, advice: 'Describe what works, for whom, and in what conditions.' },
+  { word: 'robust', regex: /\brobust\b/gi, replacements: ['reliable', 'durable'], safe: true, advice: 'Describe what makes it hold up under load or stress.' },
+  { word: 'scalable', regex: /\bscalable\b/gi, replacements: ['adaptable', 'expandable'], safe: true, advice: 'Specify the scale (e.g., "handles 10x traffic" or "works across 12 markets").' },
   { word: 'pivotal', regex: /\bpivotal\b/gi, replacements: ['key', 'central'], safe: true, advice: 'Show why the moment mattered instead of labeling it pivotal.' },
-  { word: 'transformative', regex: /\btransformative\b/gi, replacements: ['far-reaching', 'major'], safe: false, advice: 'Explain what changed before and after.' },
+  { word: 'transformative', regex: /\btransformative\b/gi, replacements: ['far-reaching', 'major'], safe: true, advice: 'Explain what changed before and after.' },
+  { word: 'multifaceted', regex: /\bmultifaceted\b/gi, replacements: ['complex', 'varied'], safe: true, advice: 'High-frequency AI academic adjective. Name the actual dimensions instead.' },
+  { word: 'holistic', regex: /\bholistic\b/gi, replacements: ['broad', 'integrated'], safe: true, advice: 'Overused LLM buzzword. Say what specific parts are combined.' },
+  { word: 'foster', regex: /\bfoster(?:s|ed|ing)?\b/gi, replacements: ['encourage', 'build'], safe: true, advice: 'Frequent AI verb. Use "build", "encourage", or "support".' },
+  { word: 'bolster', regex: /\bbolster(?:s|ed|ing)?\b/gi, replacements: ['strengthen', 'back'], safe: true, advice: 'Frequent AI verb. Use "strengthen" or "support".' },
   { word: 'delve', regex: /\bdelv(?:e|es|ed|ing)\b/gi, replacements: ['examine', 'look'], safe: true, advice: 'Use "examine", "look at", or "dig into".' },
   { word: 'navigate', regex: /\bnavigat(?:e|es|ed|ing)\b/gi, replacements: ['handle', 'work through'], safe: false, advice: 'Unless talking about ships or maps, use "handle" or "work through".' },
   { word: 'testament', regex: /\btestament\b/gi, replacements: ['proof', 'evidence'], safe: true, advice: 'Replace with "proof" or "evidence".' }

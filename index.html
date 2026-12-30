@@ -58,9 +58,16 @@
             </p>
           </div>
           <div class="masthead-actions">
-            <div class="segmented" role="group" aria-label="Document mode">
-              <button type="button" class="seg-btn active" data-doc-type="article" aria-pressed="true">Article / Blog</button>
-              <button type="button" class="seg-btn" data-doc-type="dissertation" aria-pressed="false">Dissertation / Academic</button>
+            <div class="mode-wrap">
+              <div class="segmented" role="group" aria-label="Document mode">
+                <button type="button" class="seg-btn active" data-doc-type="article" aria-pressed="true">Article / Blog</button>
+                <button type="button" class="seg-btn" data-doc-type="dissertation" aria-pressed="false">Dissertation / Academic</button>
+              </div>
+              <button type="button" class="info-btn" interestfor="tip-doc-mode" popovertarget="tip-doc-mode" popovertargetaction="show" aria-label="About Document Mode">i</button>
+              <div id="tip-doc-mode" class="info-popover" popover="hint" role="tooltip">
+                <strong>Document Mode</strong>
+                <p>Choose <em>Article / Blog</em> for web publishing (checks outbound &amp; internal links + headlines) or <em>Dissertation / Academic</em> to protect in-text citations like <code>(Author, 2023)</code> and APA DOI references.</p>
+              </div>
             </div>
             <button type="button" id="load-sample" class="btn btn-secondary btn-sm">Load sample</button>
             <label class="btn btn-secondary btn-sm upload-btn">
@@ -74,7 +81,14 @@
         <section class="score-strip" aria-label="Draft scores">
           <div class="score-card score-primary">
             <div class="score-head">
-              <span class="score-label">Human Touch Score</span>
+              <span class="label-with-info">
+                <span class="score-label">Human Touch Score</span>
+                <button type="button" class="info-btn" interestfor="tip-human-score" popovertarget="tip-human-score" popovertargetaction="show" aria-label="About Human Touch Score">i</button>
+                <div id="tip-human-score" class="info-popover" popover="hint" role="tooltip">
+                  <strong>Human Touch Score (0–100)</strong>
+                  <p>Scores your draft in real time against <em>The Human Touch</em> editorial blueprint: openers, power words, sentence rhythm, symmetry, voice specificity, and sourcing. 85+ means ship-ready.</p>
+                </div>
+              </span>
               <span id="verdict-pill" class="verdict-pill tone-neutral">Paste a draft</span>
             </div>
             <div class="score-value-row">
@@ -87,20 +101,45 @@
           </div>
 
           <div class="score-card">
-            <span class="score-label">AI Tells Flagged</span>
+            <div class="score-head">
+              <span class="label-with-info">
+                <span class="score-label">AI Tells Flagged</span>
+                <button type="button" class="info-btn" interestfor="tip-ai-tells" popovertarget="tip-ai-tells" popovertargetaction="show" aria-label="About AI Tells Flagged">i</button>
+                <div id="tip-ai-tells" class="info-popover" popover="hint" role="tooltip">
+                  <strong>AI Tells Flagged</strong>
+                  <p>Total count of recognizable AI writing patterns: hollow openers, hype verbs, stacked transitions, mirrored symmetry, vague attributions, flat rhythm runs, and repeated phrasing.</p>
+                </div>
+              </span>
+            </div>
             <strong id="tells-count-val" class="score-number">0</strong>
             <p id="tells-sub" class="score-sub">Openers, clichés, symmetry, hedging</p>
           </div>
 
           <div class="score-card">
-            <span class="score-label">Rhythm Burstiness</span>
+            <div class="score-head">
+              <span class="label-with-info">
+                <span class="score-label">Rhythm Burstiness</span>
+                <button type="button" class="info-btn" interestfor="tip-burstiness" popovertarget="tip-burstiness" popovertargetaction="show" aria-label="About Rhythm Burstiness">i</button>
+                <div id="tip-burstiness" class="info-popover" popover="hint" role="tooltip">
+                  <strong>Rhythm Burstiness</strong>
+                  <p>Measures how much your sentence lengths vary. AI stacks uniform 18–22 word sentences; human writing mixes short punches (&lt;8 words) with longer complex sentences (&gt;25 words). Aim for ≥ 0.35.</p>
+                </div>
+              </span>
+            </div>
             <strong id="burstiness-val" class="score-number">—</strong>
             <p id="burstiness-sub" class="score-sub">Target ≥ 0.35 · 0 flat runs</p>
           </div>
 
           <div class="score-card score-neural">
             <div class="score-head">
-              <span class="score-label">Neural AI Detector</span>
+              <span class="label-with-info">
+                <span class="score-label">Neural AI Detector</span>
+                <button type="button" class="info-btn" interestfor="tip-neural-score" popovertarget="tip-neural-score" popovertargetaction="show" aria-label="About Neural AI Detector">i</button>
+                <div id="tip-neural-score" class="info-popover" popover="hint" role="tooltip">
+                  <strong>Browser-Local RoBERTa Detector</strong>
+                  <p>Runs the TMR RoBERTa ONNX neural classifier directly inside your browser to estimate statistical AI probability passage-by-passage. Nothing leaves your device.</p>
+                </div>
+              </span>
               <span id="neural-badge" class="verdict-pill tone-neutral">Not run</span>
             </div>
             <strong id="neural-score-val" class="score-number">—</strong>
@@ -116,13 +155,20 @@
           <!-- LEFT COLUMN: Manuscript Workbench -->
           <section class="card workbench" aria-label="Manuscript editor">
             <div class="workbench-top">
-              <div class="sub-tabs" role="tablist" aria-label="Manuscript view">
-                <button type="button" role="tab" id="subtab-write" aria-selected="true" data-editor-view="write">Write</button>
-                <button type="button" role="tab" id="subtab-annotated" aria-selected="false" data-editor-view="annotated">
-                  Annotated <span id="annotated-count" class="mini-count">0</span>
-                </button>
-                <button type="button" role="tab" id="subtab-diff" aria-selected="false" data-editor-view="diff">Diff</button>
-                <button type="button" role="tab" id="subtab-skim" aria-selected="false" data-editor-view="skim">Skim check</button>
+              <div class="tabs-with-info">
+                <div class="sub-tabs" role="tablist" aria-label="Manuscript view">
+                  <button type="button" role="tab" id="subtab-write" aria-selected="true" data-editor-view="write">Write</button>
+                  <button type="button" role="tab" id="subtab-annotated" aria-selected="false" data-editor-view="annotated">
+                    Annotated <span id="annotated-count" class="mini-count">0</span>
+                  </button>
+                  <button type="button" role="tab" id="subtab-diff" aria-selected="false" data-editor-view="diff">Diff</button>
+                  <button type="button" role="tab" id="subtab-skim" aria-selected="false" data-editor-view="skim">Skim check</button>
+                </div>
+                <button type="button" class="info-btn" interestfor="tip-manuscript-views" popovertarget="tip-manuscript-views" popovertargetaction="show" aria-label="About Manuscript Views">i</button>
+                <div id="tip-manuscript-views" class="info-popover" popover="hint" role="tooltip">
+                  <strong>Manuscript Views</strong>
+                  <p><strong>Write:</strong> Edit raw prose. <strong>Annotated:</strong> Click any highlighted AI tell to fix it inline. <strong>Diff:</strong> Inspect red/green changes after humanizing. <strong>Skim check:</strong> Test your title, subheads, and opening sentences.</p>
+                </div>
               </div>
 
               <div class="meta-readout">
@@ -150,6 +196,7 @@
               <div class="toolbar-spacer"></div>
               <button type="button" id="copy-prompt-btn" class="btn btn-ghost btn-xs" disabled>Copy prompt</button>
               <button type="button" id="copy-text-btn" class="btn btn-ghost btn-xs" disabled>Copy text</button>
+              <button type="button" id="download-txt-btn" class="btn btn-ghost btn-xs" disabled>Save .txt</button>
               <button type="button" id="export-report-btn" class="btn btn-ghost btn-xs" disabled>Export HTML</button>
             </div>
 
@@ -206,11 +253,16 @@
             <div id="editor-view-diff" role="tabpanel" aria-labelledby="subtab-diff" hidden="until-found">
               <div class="diff-shell">
                 <div class="diff-header">
-                  <span id="diff-summary" class="detail">Apply Auto-Sweep or AI Humanize to compare before and after.</span>
+                  <span id="diff-summary" class="detail">Apply Local Humanize or AI Humanize to compare before and after.</span>
                   <div class="diff-actions">
+                    <label class="checkbox-inline diff-toggle-label">
+                      <input id="diff-only-changed" type="checkbox" checked>
+                      <span>Changed passages only</span>
+                    </label>
                     <button type="button" id="revert-diff-btn" class="btn btn-ghost btn-xs" hidden>Revert to before</button>
                   </div>
                 </div>
+                <div id="diff-change-list" class="diff-change-list" hidden></div>
                 <div id="diff-canvas" class="diff-canvas"></div>
               </div>
             </div>
@@ -224,7 +276,14 @@
             <section class="rhythm-panel" aria-labelledby="rhythm-heading">
               <div class="rhythm-head">
                 <div>
-                  <h2 id="rhythm-heading" class="section-mini-title">Sentence rhythm (Short · Long · Short)</h2>
+                  <div class="label-with-info">
+                    <h2 id="rhythm-heading" class="section-mini-title">Sentence rhythm (Short · Long · Short)</h2>
+                    <button type="button" class="info-btn" interestfor="tip-rhythm" popovertarget="tip-rhythm" popovertargetaction="show" aria-label="About Sentence Rhythm Visualizer">i</button>
+                    <div id="tip-rhythm" class="info-popover" popover="hint" role="tooltip">
+                      <strong>Sentence Rhythm Visualizer</strong>
+                      <p>Each bar represents one sentence's word count. Coral bars mark flat 3+ sentence runs of uniform length — click any bar to inspect and jump directly to that sentence in your editor.</p>
+                    </div>
+                  </div>
                   <p id="rhythm-summary" class="detail">Each bar shows a sentence's word count. Never stack three similar-length sentences back-to-back.</p>
                 </div>
                 <div class="rhythm-legend">
@@ -240,19 +299,26 @@
 
           <!-- RIGHT COLUMN: Editorial Inspector -->
           <aside class="card inspector" aria-label="Editorial analysis inspector">
-            <div class="sub-tabs inspector-tabs" role="tablist" aria-label="Inspector panels">
-              <button type="button" role="tab" id="insptab-tells" aria-selected="true" data-inspector="tells">
-                Tells <span id="insp-tells-count" class="mini-count">0</span>
-              </button>
-              <button type="button" role="tab" id="insptab-humanize" aria-selected="false" data-inspector="humanize">
-                Humanize
-              </button>
-              <button type="button" role="tab" id="insptab-facts" aria-selected="false" data-inspector="facts">
-                Fact-Check <span id="insp-facts-count" class="mini-count">0</span>
-              </button>
-              <button type="button" role="tab" id="insptab-neural" aria-selected="false" data-inspector="neural">
-                Neural
-              </button>
+            <div class="inspector-top">
+              <div class="sub-tabs inspector-tabs" role="tablist" aria-label="Inspector panels">
+                <button type="button" role="tab" id="insptab-tells" aria-selected="true" data-inspector="tells">
+                  Tells <span id="insp-tells-count" class="mini-count">0</span>
+                </button>
+                <button type="button" role="tab" id="insptab-humanize" aria-selected="false" data-inspector="humanize">
+                  Humanize
+                </button>
+                <button type="button" role="tab" id="insptab-facts" aria-selected="false" data-inspector="facts">
+                  Fact-Check <span id="insp-facts-count" class="mini-count">0</span>
+                </button>
+                <button type="button" role="tab" id="insptab-neural" aria-selected="false" data-inspector="neural">
+                  Neural
+                </button>
+              </div>
+              <button type="button" class="info-btn" interestfor="tip-inspector" popovertarget="tip-inspector" popovertargetaction="show" aria-label="About Inspector Tabs">i</button>
+              <div id="tip-inspector" class="info-popover" popover="hint" role="tooltip">
+                <strong>Editorial Inspector</strong>
+                <p><strong>Tells:</strong> Flagged AI patterns with 1-click fixes. <strong>Humanize:</strong> 3 ways to rewrite your draft (offline, Gemini AI, or prompt). <strong>Fact-Check:</strong> Citations, stats &amp; quotes queue. <strong>Neural:</strong> Deep RoBERTa AI detector.</p>
+              </div>
             </div>
 
             <!-- INSPECTOR 1: TELLS & FIXES -->
@@ -297,10 +363,17 @@
               <div class="inspector-body humanize-stack">
                 <section class="hum-card">
                   <div class="hum-head">
-                    <h3>1. Instant Local Humanize</h3>
+                    <span class="label-with-info">
+                      <h3>1. Instant Local Humanize</h3>
+                      <button type="button" class="info-btn" interestfor="tip-hum-local" popovertarget="tip-hum-local" popovertargetaction="show" aria-label="About Instant Local Humanize">i</button>
+                      <div id="tip-hum-local" class="info-popover" popover="hint" role="tooltip">
+                        <strong>Option 1: Instant Local Humanize</strong>
+                        <p>Runs 100% offline in milliseconds with zero API key. Strips hollow openers, power words, academic wordiness (<em>in order to</em>, <em>utilize</em>, <em>facilitate</em>), vague intensifiers, tricolons, and flat compound runs — then opens the filtered Diff View showing every edit.</p>
+                      </div>
+                    </span>
                     <span class="badge-subtle">100% offline · Free</span>
                   </div>
-                  <p class="detail">Cleans mechanical AI filler, power words, excess em-dashes, robotic tricolons, and flat sentence runs right in your browser.</p>
+                  <p class="detail">Cleans mechanical AI filler, inflated verbs, excess em-dashes, robotic tricolons, and flat sentence runs right in your browser.</p>
                   <div class="hum-checks">
                     <label class="checkbox-inline"><input id="opt-trim-tricolons" type="checkbox" checked><span>Trim 3-item AI tricolons</span></label>
                     <label class="checkbox-inline"><input id="opt-break-rhythm" type="checkbox" checked><span>Split flat compound runs</span></label>
@@ -310,17 +383,25 @@
 
                 <section class="hum-card">
                   <div class="hum-head">
-                    <h3>2. Full AI Humanize (Chunked)</h3>
-                    <span class="badge-subtle">Built for dissertations</span>
+                    <span class="label-with-info">
+                      <h3>2. Full AI Humanize (Chunked)</h3>
+                      <button type="button" class="info-btn" interestfor="tip-hum-ai" popovertarget="tip-hum-ai" popovertargetaction="show" aria-label="About Full AI Humanize">i</button>
+                      <div id="tip-hum-ai" class="info-popover" popover="hint" role="tooltip">
+                        <strong>Option 2: Full AI Humanize (Chunked)</strong>
+                        <p>Rewrites whole paragraphs &amp; sentence structure using Google's Gemini Interactions API (<code>store: false</code>) with automatic failover if a model is busy. Splits long dissertations into ~850-word sections while protecting citations and stats.</p>
+                      </div>
+                    </span>
+                    <span class="badge-subtle">Auto-failover</span>
                   </div>
                   <p class="detail">
-                    Rewrites entire paragraphs &amp; breaks RoBERTa patterns section-by-section (~850 words/chunk) while strictly preserving citations <code>(Author, Year)</code> and numbers. Needs a free <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Gemini API key</a> (stays in your browser).
+                    Rewrites entire paragraphs &amp; breaks RoBERTa patterns section-by-section while preserving citations <code>(Author, Year)</code>. Uses your own free <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Gemini API key</a> (auto-switches models on high demand).
                   </p>
                   <div class="key-row">
                     <input id="quick-gemini-key" type="password" class="text-input" placeholder="Paste Gemini API key (AIza…)" autocomplete="off">
                     <select id="quick-gemini-model" class="select-input" aria-label="Gemini rewrite model">
-                      <option value="gemini-3.5-flash-lite" selected>3.5 Flash-Lite</option>
-                      <option value="gemini-helium">Gemini Helium</option>
+                      <option value="gemini-helium" selected>Gemini Helium</option>
+                      <option value="gemini-3.5-flash-lite">3.5 Flash-Lite</option>
+                      <option value="gemini-3.1-flash-lite">3.1 Flash-Lite</option>
                       <option value="gemini-4-neon">Gemini 4 Neon</option>
                     </select>
                   </div>
@@ -334,10 +415,17 @@
 
                 <section class="hum-card">
                   <div class="hum-head">
-                    <h3>3. Zero-Key Prompt &amp; Paste-Back</h3>
+                    <span class="label-with-info">
+                      <h3>3. Zero-Key Prompt &amp; Paste-Back</h3>
+                      <button type="button" class="info-btn" interestfor="tip-hum-prompt" popovertarget="tip-hum-prompt" popovertargetaction="show" aria-label="About Zero-Key Prompt and Paste-Back">i</button>
+                      <div id="tip-hum-prompt" class="info-popover" popover="hint" role="tooltip">
+                        <strong>Option 3: Zero-Key Prompt &amp; Paste-Back</strong>
+                        <p>Works with any AI chat you already use (ChatGPT, Claude, Gemini). Copies a precision Human Touch prompt built from your exact flagged tells, then lets you paste the rewrite back to inspect the word diff and re-scan.</p>
+                      </div>
+                    </span>
                     <span class="badge-subtle">Use with any AI</span>
                   </div>
-                  <p class="detail">No API key? Copy Checkam's tailored prompt (calibrated to your document mode &amp; flagged tells), run it in ChatGPT/Claude/Gemini, then paste the result below to inspect the live diff &amp; re-scan.</p>
+                  <p class="detail">Copy Checkam's tailored prompt (calibrated to your document mode &amp; flagged tells), run it in ChatGPT/Claude/Gemini, then paste the result below to inspect the live diff &amp; re-scan.</p>
                   <button type="button" id="hum-copy-prompt" class="btn btn-secondary btn-sm" disabled>Copy tailored Human Touch prompt</button>
                   <label for="paste-back-input" class="visually-hidden">Paste humanized draft here</label>
                   <textarea id="paste-back-input" class="text-area-sm" rows="3" placeholder="Paste your rewritten text back here to view the diff &amp; re-check…"></textarea>
@@ -355,7 +443,7 @@
               </div>
             </div>
 
-            <!-- INSPECTOR 3: NEURAL SCAN (TMR RoBERTa ONNX) -->
+            <!-- INSPECTOR 4: NEURAL SCAN (TMR RoBERTa ONNX) -->
             <div id="inspector-neural" role="tabpanel" aria-labelledby="insptab-neural" hidden="until-found">
               <div class="inspector-body">
                 <div class="neural-card-head">
@@ -383,7 +471,14 @@
         <section class="masthead masthead-compact">
           <div class="masthead-copy">
             <p class="eyebrow">SECTION 6 · ONE PASS TOP TO BOTTOM</p>
-            <h2>The ship-ready checklist</h2>
+            <div class="label-with-info">
+              <h2>The ship-ready checklist</h2>
+              <button type="button" class="info-btn" interestfor="tip-checklist" popovertarget="tip-checklist" popovertargetaction="show" aria-label="About the Ship-Ready Checklist">i</button>
+              <div id="tip-checklist" class="info-popover" popover="hint" role="tooltip">
+                <strong>28-Point Ship-Ready Checklist</strong>
+                <p>Based directly on <em>The Human Touch</em> final pass. 19 checks auto-update in real time as you edit; 9 human-judgment items (read aloud, fact verification, voice match) stay interactive for final sign-off.</p>
+              </div>
+            </div>
             <p class="lead">Don't ship until every box is checked. Automated checks update live from your draft; human-judgment items stay interactive so you can sign off cleanly.</p>
           </div>
           <div class="masthead-actions">
@@ -417,7 +512,14 @@
         <section class="masthead masthead-compact">
           <div class="masthead-copy">
             <p class="eyebrow">LOCAL MODEL EVALUATION</p>
-            <h2>Benchmark TMR RoBERTa</h2>
+            <div class="label-with-info">
+              <h2>Benchmark TMR RoBERTa</h2>
+              <button type="button" class="info-btn" interestfor="tip-benchmark" popovertarget="tip-benchmark" popovertargetaction="show" aria-label="About Benchmark Mode">i</button>
+              <div id="tip-benchmark" class="info-popover" popover="hint" role="tooltip">
+                <strong>Benchmark Mode</strong>
+                <p>Upload a labelled <code>.jsonl</code> dataset of known human and AI samples to measure Checkam's real false-positive and false-negative rates locally on your own domain.</p>
+              </div>
+            </div>
             <p class="lead">Measure false positives, false negatives, and uncertain results against a held-out JSON Lines dataset with known authorship labels.</p>
           </div>
         </section>
@@ -489,13 +591,14 @@
           <span class="badge-subtle">Stays in your browser</span>
         </div>
         <p id="key-hint" class="detail">
-          Checkam's detection, Auto-Sweep, rhythm tools, and checklist work 100% offline with zero key. Add your own Gemini API key only if you want in-app full-draft AI rewriting (calls Google's Gemini API directly from your browser).
+          Checkam's detection, Auto-Sweep, rhythm tools, and checklist work 100% offline with zero key. Add your own Gemini API key only if you want in-app full-draft AI rewriting (calls Google's Gemini Interactions API directly with automatic model failover).
         </p>
         <div class="key-row">
           <input id="gemini-key-input" type="password" class="text-input" aria-describedby="key-hint" placeholder="AIza…" autocomplete="off">
           <select id="gemini-model-select" class="select-input" aria-label="Gemini model">
-            <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite (Fast)</option>
-            <option value="gemini-helium">gemini-helium (Balanced)</option>
+            <option value="gemini-helium" selected>gemini-helium (Recommended)</option>
+            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Fast)</option>
+            <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (Lite)</option>
             <option value="gemini-4-neon">gemini-4-neon (Frontier)</option>
           </select>
         </div>
