@@ -8,7 +8,9 @@ import {
   autoSweepSafeTells,
   buildHumanTouchPrompt,
   computeWordDiff,
+  extractInteractionText,
   localHumanizePass,
+  normalizeGeminiModel,
   splitIntoChunks
 } from '../humanizer.mjs';
 import { createReport } from '../report.mjs';
@@ -162,4 +164,21 @@ test('localHumanizePass cleans tells and tricolons while preserving academic cit
   assert.ok(chunks.length >= 4, `expected >= 4 chunks, got ${chunks.length}`);
   assert.equal(chunks.join('\n\n'), bigDoc, 'rejoined chunks must match original text exactly');
 });
+
+test('normalizeGeminiModel upgrades deprecated models and extractInteractionText reads trailing model_output steps', () => {
+  assert.equal(normalizeGeminiModel('gemini-2.5-flash'), 'gemini-3.5-flash-lite');
+  assert.equal(normalizeGeminiModel('gemini-2.5-pro'), 'gemini-3.5-flash-lite');
+  assert.equal(normalizeGeminiModel('gemini-helium'), 'gemini-helium');
+  assert.equal(normalizeGeminiModel('gemini-4-neon'), 'gemini-4-neon');
+
+  const sampleInteraction = {
+    status: 'completed',
+    steps: [
+      { type: 'thought', signature: 'abc', summary: [{ type: 'text', text: 'internal reasoning' }] },
+      { type: 'model_output', content: [{ type: 'text', text: 'Clean rewritten paragraph.' }] }
+    ]
+  };
+  assert.equal(extractInteractionText(sampleInteraction), 'Clean rewritten paragraph.');
+});
+
 
