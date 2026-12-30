@@ -14,6 +14,8 @@ import {
   splitIntoChunks
 } from '../humanizer.mjs';
 import { createReport } from '../report.mjs';
+import { createWordBytes } from '../word.mjs';
+import { strFromU8, unzipSync } from '../vendor/fflate.mjs';
 
 test('detects all five Human Touch AI tell categories on sample AI draft', () => {
   const analysis = analyzeHumanTouch(SAMPLE_AI_DRAFT);
@@ -194,6 +196,53 @@ test('dissertation mode ignores APA DOI URLs and cleans academic wordiness local
   assert.ok(!/In todays global economy/i.test(swept));
   assert.ok(!/\bin order to\b/i.test(swept));
   assert.ok(swept.includes('(Pettit et al., 2019)'));
+});
+
+test('createWordBytes builds valid OOXML .docx archives with headings, escaping, tabs, and mode styling', () => {
+  const sample = [
+    '# Chapter One: Introduction',
+    '## 1.1 Background & Context',
+    '### Research Scope',
+    'Supply chains face <critical> shocks & "volatility" (Adeyemi & Mensah, 2022).\nLine two\twith tab and \'quotes\'.'
+  ].join('\n\n');
+
+  const academicBytes = createWordBytes(sample, { docType: 'dissertation' });
+  assert.ok(academicBytes instanceof Uint8Array && academicBytes.length > 200);
+  // PK zip magic header
+  assert.equal(academicBytes[0], 0x50);
+  assert.equal(academicBytes[1], 0x4b);
+
+  const files = unzipSync(academicBytes);
+  const expectedEntries = [
+    '[Content_Types].xml',
+    '_rels/.rels',
+    'word/_rels/document.xml.rels',
+    'word/styles.xml',
+    'word/document.xml'
+  ];
+  for (const name of expectedEntries) {
+    assert.ok(files[name], `missing required OOXML entry: ${name}`);
+  }
+
+  const docXml = strFromU8(files['word/document.xml']);
+  const stylesXml = strFromU8(files['word/styles.xml']);
+
+  assert.match(docXml, /<w:pStyle w:val="Heading1"\/>/);
+  assert.match(docXml, /<w:pStyle w:val="Heading2"\/>/);
+  assert.match(docXml, /<w:pStyle w:val="Heading3"\/>/);
+  assert.match(docXml, /&lt;critical&gt; shocks &amp; &quot;volatility&quot; \(Adeyemi &amp; Mensah, 2022\)/);
+  assert.match(docXml, /<w:br\/>/);
+  assert.match(docXml, /<w:tab\/>/);
+  assert.match(docXml, /&apos;quotes&apos;/);
+  assert.match(stylesXml, /Times New Roman/);
+  assert.match(stylesXml, /w:line="360"/);
+
+  const articleBytes = createWordBytes('Simple editorial paragraph.', { docType: 'article' });
+  const articleStyles = strFromU8(unzipSync(articleBytes)['word/styles.xml']);
+  assert.match(articleStyles, /Georgia/);
+  assert.match(articleStyles, /w:line="288"/);
+
+  assert.throws(() => createWordBytes('   '), /no text to export/i);
 });
 
 

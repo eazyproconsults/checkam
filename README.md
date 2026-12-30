@@ -24,7 +24,7 @@ Checkam checks English writing for AI signals and helps you edit drafts so they 
 - **Fact-Check Verification Queue (§5):** Automatically extracts every number, stat, date, direct quote, vague attribution, and named entity into a check-off list.
 - **28-Point Ship-Ready Checklist (§6):** Live auto-evaluated checks paired with interactive human sign-off boxes.
 - **Voice & AI Assist (Optional):** Pick a house voice register (`Authoritative`, `Conversational`, `Academic`, `Playful`), copy a tailored Human Touch rewrite prompt for any LLM, or optionally supply your own Gemini API key in-browser for live full-draft rewriting.
-- **Standalone HTML Export:** Downloads a print-ready editorial & AI integrity report.
+- **Browser-Local `.docx` & HTML Export:** Save humanized drafts directly as formatted Microsoft Word / Google Docs `.docx` files (`Times New Roman` 12pt 1.5x spacing in Dissertation mode, `Georgia` 11pt in Article mode), `.txt`, or print-ready HTML reports.
 - **Benchmark Mode:** Upload a labelled `.jsonl` dataset to measure false positives, false negatives, and uncertain results locally.
 
 > **Important:** Statistical and stylometric scores guide human editing — they cannot prove authorship on their own. Never use Checkam as the sole basis for decisions about a person.
@@ -49,6 +49,6 @@ node --test tests/analyzer.test.mjs
 
 - Editorial blueprint: *The Human Touch · Editing Guide*
 - Detection model: TMR RoBERTa (ONNX), via Hugging Face
-- [fflate](https://github.com/101arrowz/fflate) for reading `.docx` files (licence in `vendor/`)
+- [fflate](https://github.com/101arrowz/fflate) for reading and writing `.docx` files locally (licence in `vendor/`)
 
 Built by Israel Ayokanmi.
