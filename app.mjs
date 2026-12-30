@@ -40,6 +40,7 @@ const state = {
   undoStack: [],
   diffBefore: null,
   diffSummary: '',
+  diffChanges: [],
   manualChecklist: {},
   verifiedFacts: {},
   neuralResult: null,
@@ -225,11 +226,12 @@ function pushUndoSnapshot(prevText) {
   if (state.undoStack.length > 30) state.undoStack.shift();
 }
 
-function setDraftText(nextText, { recordUndo = false, diffBaseline = null, diffNote = '', filename } = {}) {
+function setDraftText(nextText, { recordUndo = false, diffBaseline = null, diffNote = '', diffChanges = [], filename } = {}) {
   if (recordUndo) pushUndoSnapshot(state.text);
   if (diffBaseline !== null) {
     state.diffBefore = diffBaseline;
     state.diffSummary = diffNote;
+    state.diffChanges = diffChanges;
   }
   if (filename !== undefined) {
     state.filename = filename;
@@ -274,6 +276,7 @@ function renderAll() {
   $('read-aloud-btn').disabled = !hasText || !('speechSynthesis' in window);
   $('copy-prompt-btn').disabled = !hasText;
   $('copy-text-btn').disabled = !hasText;
+  $('download-txt-btn').disabled = !hasText;
   $('export-report-btn').disabled = !hasText;
   $('undo-btn').disabled = state.undoStack.length === 0;
 
@@ -456,15 +459,37 @@ function renderInlineFixDrawer(finding) {
 }
 
 /* ==================== DIFF VIEW ==================== */
+function appendWordDiffOps(target, ops) {
+  for (const op of ops) {
+    if (op.type === 'same') {
+      target.append(document.createTextNode(op.value));
+    } else if (op.type === 'del') {
+      const del = document.createElement('del');
+      del.className = 'diff-del';
+      del.textContent = op.value;
+      target.append(del);
+    } else {
+      const ins = document.createElement('ins');
+      ins.className = 'diff-add';
+      ins.textContent = op.value;
+      target.append(ins);
+    }
+  }
+}
+
 function renderDiffView() {
   const canvas = $('diff-canvas');
   const summary = $('diff-summary');
   const revertBtn = $('revert-diff-btn');
+  const changeListEl = $('diff-change-list');
+  const onlyChanged = $('diff-only-changed')?.checked ?? true;
   canvas.replaceChildren();
+  changeListEl.replaceChildren();
 
   if (state.diffBefore === null || state.diffBefore === state.text) {
-    summary.textContent = 'Apply Auto-Sweep, an inline fix, or AI Humanize to inspect a word-by-word before/after diff.';
+    summary.textContent = 'Apply Local Humanize, an inline fix, or AI Humanize to inspect a word-by-word before/after diff.';
     revertBtn.hidden = true;
+    changeListEl.hidden = true;
     const p = document.createElement('p');
     p.className = 'detail';
     p.textContent = 'No pending edits to compare yet.';
@@ -475,22 +500,52 @@ function renderDiffView() {
   summary.textContent = state.diffSummary || 'Comparing previous draft against your humanized version.';
   revertBtn.hidden = false;
 
-  const ops = computeWordDiff(state.diffBefore, state.text);
-  for (const op of ops) {
-    if (op.type === 'same') {
-      canvas.append(document.createTextNode(op.value));
-    } else if (op.type === 'del') {
-      const del = document.createElement('del');
-      del.className = 'diff-del';
-      del.textContent = op.value;
-      canvas.append(del);
-    } else {
-      const ins = document.createElement('ins');
-      ins.className = 'diff-add';
-      ins.textContent = op.value;
-      canvas.append(ins);
+  if (state.diffChanges?.length) {
+    changeListEl.hidden = false;
+    for (const ch of state.diffChanges.slice(0, 40)) {
+      const chip = document.createElement('span');
+      chip.className = 'diff-chip';
+      const arrow = document.createElement('b');
+      arrow.textContent = ` → ${ch.to}`;
+      chip.append(document.createTextNode(`"${ch.from}"`), arrow);
+      changeListEl.append(chip);
     }
+    if (state.diffChanges.length > 40) {
+      const more = document.createElement('span');
+      more.className = 'diff-chip';
+      more.textContent = `+${state.diffChanges.length - 40} more edits`;
+      changeListEl.append(more);
+    }
+  } else {
+    changeListEl.hidden = true;
   }
+
+  if (onlyChanged) {
+    const beforeParas = state.diffBefore.split(/\n{2,}/);
+    const afterParas = state.text.split(/\n{2,}/);
+    const maxLen = Math.max(beforeParas.length, afterParas.length);
+    let shown = 0;
+
+    for (let i = 0; i < maxLen; i++) {
+      const bPara = beforeParas[i] ?? '';
+      const aPara = afterParas[i] ?? '';
+      if (bPara === aPara) continue;
+      shown++;
+      const card = document.createElement('div');
+      card.className = 'diff-para';
+      const label = document.createElement('div');
+      label.className = 'diff-para-label';
+      label.textContent = `Changed passage ${shown} (Paragraph ${i + 1})`;
+      const body = document.createElement('div');
+      appendWordDiffOps(body, computeWordDiff(bPara, aPara));
+      card.append(label, body);
+      canvas.append(card);
+    }
+
+    if (shown > 0) return;
+  }
+
+  appendWordDiffOps(canvas, computeWordDiff(state.diffBefore, state.text));
 }
 
 /* ==================== SKIM CHECK VIEW (FINAL PASS §6) ==================== */
@@ -1353,16 +1408,17 @@ function runLocalHumanize() {
     breakRhythm
   });
   if (!changes.length) {
-    showBanner('No remaining mechanical tells to clean locally. Use Full AI Humanize or Zero-Key Prompt to rewrite sentence structure.', 'info', 6000);
+    showBanner('No remaining mechanical tells to clean locally. Use Option 2 (Full AI Humanize) or Option 3 (Zero-Key Prompt) to rewrite full sentence structure.', 'info', 6000);
     return;
   }
   setDraftText(humanized, {
     recordUndo: true,
     diffBaseline: before,
-    diffNote: `Local Humanize cleaned ${changes.length} tell${changes.length === 1 ? '' : 's'} (offline).`
+    diffNote: `Local Humanize applied ${changes.length} edit${changes.length === 1 ? '' : 's'} (100% offline).`,
+    diffChanges: changes
   });
   setEditorView('diff');
-  showBanner(`Local Humanize applied ${changes.length} edits! Review the Diff, then re-run RoBERTa scan.`, 'success', 6000);
+  showBanner(`Local Humanize applied ${changes.length} edits! Showing changed passages below.`, 'success', 6000);
 }
 
 async function runChunkedAiHumanize() {
@@ -1399,7 +1455,7 @@ async function runChunkedAiHumanize() {
 
   try {
     const before = state.text;
-    const { text: rewritten, chunksProcessed } = await rewriteWithGeminiChunked({
+    const { text: rewritten, chunksProcessed, modelUsed } = await rewriteWithGeminiChunked({
       apiKey: state.geminiKey,
       model: state.prefs.geminiModel,
       text: state.text,
@@ -1409,24 +1465,27 @@ async function runChunkedAiHumanize() {
       houseSample: state.prefs.houseSample,
       houseDomains: state.prefs.houseDomains,
       signal: controller.signal,
-      onProgress({ current, total }) {
+      onStatus(msg) {
+        statusEl.textContent = msg;
+      },
+      onProgress({ current, total, model }) {
         progEl.max = total;
         progEl.value = current - 1;
         statusEl.textContent =
           total > 1
-            ? `Humanizing section ${current} of ${total} (${state.prefs.docType === 'dissertation' ? 'preserving citations' : 'Human Touch rules'})…`
-            : 'Humanizing draft with Gemini…';
+            ? `Humanizing section ${current} of ${total} via ${model} (${state.prefs.docType === 'dissertation' ? 'preserving citations' : 'Human Touch rules'})…`
+            : `Humanizing draft via ${model}…`;
       }
     });
     progEl.value = progEl.max || 1;
     setDraftText(rewritten, {
       recordUndo: true,
       diffBaseline: before,
-      diffNote: `AI Humanize (${state.prefs.geminiModel} · ${chunksProcessed} section${chunksProcessed === 1 ? '' : 's'} · ${state.prefs.voice})`
+      diffNote: `AI Humanize (${modelUsed} · ${chunksProcessed} section${chunksProcessed === 1 ? '' : 's'} · ${state.prefs.voice})`
     });
     setEditorView('diff');
-    statusEl.textContent = `Done! Humanized ${chunksProcessed} section${chunksProcessed === 1 ? '' : 's'}. Review the Diff and re-run RoBERTa scan.`;
-    showBanner('Draft humanized! Review the Diff, verify citations/facts, and re-run RoBERTa scan.', 'success', 7000);
+    statusEl.textContent = `Done! Humanized ${chunksProcessed} section${chunksProcessed === 1 ? '' : 's'} via ${modelUsed}. Review the Diff and re-run RoBERTa scan.`;
+    showBanner(`Draft humanized via ${modelUsed}! Review the Diff and re-run RoBERTa scan.`, 'success', 7000);
   } catch (err) {
     if (err.name === 'AbortError') {
       statusEl.textContent = 'AI Humanize cancelled.';
@@ -1441,6 +1500,103 @@ async function runChunkedAiHumanize() {
     progEl.hidden = true;
     btn.disabled = !state.analysis.words;
     topBtn.disabled = !state.analysis.words;
+  }
+}
+
+/* ==================== ACCESSIBLE "i" INFO EXPLAINERS (TOGGLETIPS) ==================== */
+function initInfoTips() {
+  // Safari fallback: where popover="hint" is unsupported, promote to popover="auto" on open
+  const probe = document.createElement('div');
+  probe.setAttribute('popover', 'hint');
+  if (probe.popover !== 'hint') {
+    document.addEventListener(
+      'beforetoggle',
+      ({ target, newState }) => {
+        const isToggletip =
+          target instanceof HTMLElement &&
+          target.classList.contains('info-popover') &&
+          target.getAttribute('popover') === 'hint';
+        if (newState === 'open' && isToggletip) {
+          target.setAttribute('popover', 'auto');
+        }
+      },
+      true
+    );
+  }
+
+  const supportsAnchor = CSS.supports('position-area', 'block-end');
+  const supportsInterest = 'interestForElement' in HTMLButtonElement.prototype;
+  const triggers = Array.from(document.querySelectorAll('.info-btn[popovertarget]'));
+
+  const positionFallback = (btn, tip) => {
+    if (supportsAnchor) return;
+    const rect = btn.getBoundingClientRect();
+    const tipWidth = Math.min(310, window.innerWidth - 24);
+    const left = Math.max(12, Math.min(rect.left, window.innerWidth - tipWidth - 12));
+    const top = Math.min(rect.bottom + 8, window.innerHeight - 160);
+    tip.style.position = 'fixed';
+    tip.style.margin = '0';
+    tip.style.inset = 'auto';
+    tip.style.left = `${left}px`;
+    tip.style.top = `${Math.max(12, top)}px`;
+  };
+
+  // Sync aria-expanded from popover toggle state (capturing because toggle does not bubble)
+  document.addEventListener(
+    'toggle',
+    event => {
+      const tip = event.target;
+      if (!(tip instanceof HTMLElement) || !tip.classList.contains('info-popover')) return;
+      const open = event.newState === 'open';
+      for (const btn of triggers) {
+        if (btn.getAttribute('popovertarget') === tip.id) {
+          btn.setAttribute('aria-expanded', String(open));
+          if (open) positionFallback(btn, tip);
+        }
+      }
+    },
+    true
+  );
+
+  for (const btn of triggers) {
+    const tipId = btn.getAttribute('popovertarget');
+    const tip = tipId ? $(tipId) : null;
+    if (!tip) continue;
+    btn.setAttribute('aria-expanded', 'false');
+
+    // Cross-browser hover + keyboard focus fallback when native interestfor is unavailable
+    if (!supportsInterest) {
+      let hideTimer;
+      const openTip = () => {
+        clearTimeout(hideTimer);
+        if (!tip.matches(':popover-open')) {
+          try {
+            positionFallback(btn, tip);
+            tip.showPopover();
+          } catch {
+            // ignore if already open
+          }
+        }
+      };
+      const scheduleClose = () => {
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(() => {
+          if (!btn.matches(':hover, :focus') && !tip.matches(':hover')) {
+            try {
+              if (tip.matches(':popover-open')) tip.hidePopover();
+            } catch {
+              // ignore
+            }
+          }
+        }, 160);
+      };
+      btn.addEventListener('pointerenter', openTip);
+      btn.addEventListener('focus', openTip);
+      btn.addEventListener('pointerleave', scheduleClose);
+      btn.addEventListener('blur', scheduleClose);
+      tip.addEventListener('pointerenter', () => clearTimeout(hideTimer));
+      tip.addEventListener('pointerleave', scheduleClose);
+    }
   }
 }
 
@@ -1465,6 +1621,19 @@ async function handleDocumentUpload(file) {
   } catch (error) {
     showBanner(error.message || 'Could not read that file.', 'error');
   }
+}
+
+function handleDownloadTxt() {
+  if (!state.text.trim()) return;
+  const base = state.filename.replace(/\.(docx|txt)$/i, '').replace(/[^a-z0-9-_]+/gi, '-').toLowerCase() || 'checkam-draft';
+  const blob = new Blob([state.text], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${base}-humanized.txt`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showBanner(`Downloaded ${base}-humanized.txt`, 'success');
 }
 
 async function handleExportReport() {
@@ -1495,6 +1664,7 @@ async function handleExportReport() {
 /* ==================== EVENT WIRING ==================== */
 function init() {
   loadPreferences();
+  initInfoTips();
 
   // Primary tabs
   wireTablist('.primary-tabs [role="tab"]', tab => setPrimaryView(tab.dataset.view));
@@ -1583,10 +1753,11 @@ function init() {
     setDraftText(swept, {
       recordUndo: true,
       diffBaseline: before,
-      diffNote: `Auto-Sweep cleaned ${changes.length} mechanical AI tell${changes.length === 1 ? '' : 's'}.`
+      diffNote: `Auto-Sweep cleaned ${changes.length} mechanical AI tell${changes.length === 1 ? '' : 's'}.`,
+      diffChanges: changes
     });
     setEditorView('diff');
-    showBanner(`Auto-Sweep cleaned ${changes.length} AI tells! Review the diff or open Humanize for deeper rewrites.`, 'success', 6000);
+    showBanner(`Auto-Sweep cleaned ${changes.length} AI tells! Showing changed passages below.`, 'success', 6000);
   });
 
   // Guided Humanizer tab controls
@@ -1628,6 +1799,9 @@ function init() {
     showBanner('Applied humanized revision! Inspect the Diff and re-run RoBERTa scan.', 'success', 6000);
   });
 
+  // Diff filter toggle
+  $('diff-only-changed').addEventListener('change', renderDiffView);
+
   // Undo
   $('undo-btn').addEventListener('click', () => {
     if (!state.undoStack.length) return;
@@ -1659,6 +1833,7 @@ function init() {
     }
   });
   $('copy-prompt-btn').addEventListener('click', copyTailoredPrompt);
+  $('download-txt-btn').addEventListener('click', handleDownloadTxt);
   $('export-report-btn').addEventListener('click', handleExportReport);
 
   // Neural scan controls

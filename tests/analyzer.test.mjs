@@ -166,8 +166,9 @@ test('localHumanizePass cleans tells and tricolons while preserving academic cit
 });
 
 test('normalizeGeminiModel upgrades deprecated models and extractInteractionText reads trailing model_output steps', () => {
-  assert.equal(normalizeGeminiModel('gemini-2.5-flash'), 'gemini-3.5-flash-lite');
-  assert.equal(normalizeGeminiModel('gemini-2.5-pro'), 'gemini-3.5-flash-lite');
+  assert.equal(normalizeGeminiModel('gemini-2.5-flash'), 'gemini-helium');
+  assert.equal(normalizeGeminiModel('gemini-2.5-pro'), 'gemini-helium');
+  assert.equal(normalizeGeminiModel('gemini-3.5-flash-lite'), 'gemini-3.5-flash-lite');
   assert.equal(normalizeGeminiModel('gemini-helium'), 'gemini-helium');
   assert.equal(normalizeGeminiModel('gemini-4-neon'), 'gemini-4-neon');
 
@@ -180,5 +181,20 @@ test('normalizeGeminiModel upgrades deprecated models and extractInteractionText
   };
   assert.equal(extractInteractionText(sampleInteraction), 'Clean rewritten paragraph.');
 });
+
+test('dissertation mode ignores APA DOI URLs and cleans academic wordiness locally', () => {
+  const draft = [
+    'In todays global economy, FMCG firms utilize robust platforms in order to facilitate supply continuity (Pettit et al., 2019).',
+    'References: https://doi.org/10.1000/xyz123'
+  ].join('\n\n');
+  const before = analyzeHumanTouch(draft, { docType: 'dissertation' });
+  assert.equal(before.links.badAnchors.length, 0, 'bare DOI reference URLs must not be flagged as bad anchors in dissertation mode');
+  const { text: swept, changes } = localHumanizePass(draft, before);
+  assert.ok(changes.length >= 4, `expected >= 4 academic local edits, got ${changes.length}`);
+  assert.ok(!/In todays global economy/i.test(swept));
+  assert.ok(!/\bin order to\b/i.test(swept));
+  assert.ok(swept.includes('(Pettit et al., 2019)'));
+});
+
 
 

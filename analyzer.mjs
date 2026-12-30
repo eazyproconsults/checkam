@@ -405,6 +405,10 @@ function detectInternalRepetition(sentences) {
 
   for (const [gram, occurrences] of ngramMap.entries()) {
     if (occurrences.length < 2) continue;
+    // Skip academic citation strings ("et al 2019", multiple 4-digit years, or DOI URLs)
+    if (/\bet al\b|\bdoi\b|\bhttps?\b/i.test(gram) || (gram.match(/\b(?:19|20)\d{2}\b/g)?.length ?? 0) >= 2) {
+      continue;
+    }
     const second = occurrences[1];
     const key = `${Math.floor(second.start / 25)}`;
     if (seenOffsets.has(key)) continue;
@@ -709,7 +713,12 @@ export function analyzeHumanTouch(rawText, options = {}) {
   }
 
   // 11. Non-descriptive Anchor Text (Section 4.5 & 6)
-  const badAnchors = links.filter(l => l.badAnchor);
+  // In Dissertation / Academic mode, APA 7th reference lists require bare https://doi.org/... URLs.
+  const badAnchors = links.filter(l => {
+    if (!l.badAnchor) return false;
+    if (docType === 'dissertation' && l.kind === 'bare') return false;
+    return true;
+  });
   for (const link of badAnchors) {
     addNonOverlapping(findings, {
       id: nextId('anchor'),
@@ -753,8 +762,12 @@ export function analyzeHumanTouch(rawText, options = {}) {
     const firstWord = (stripMarkdownForCounting(p.text).match(/^[\p{L}]+/u)?.[0] ?? '').toLowerCase();
     return { para: p, firstWord };
   });
+  const academicListOpeners = new Set(['to', 'how', 'what', 'h0', 'h1', 'ho', 'rq']);
   for (let i = 0; i <= paraOpeners.length - 3; i++) {
     const w0 = paraOpeners[i].firstWord;
+    if (docType === 'dissertation' && academicListOpeners.has(w0) && paraOpeners[i].para.words <= 38) {
+      continue;
+    }
     if (w0 && w0 === paraOpeners[i + 1].firstWord && w0 === paraOpeners[i + 2].firstWord) {
       parallelParagraphRuns.push({
         word: w0,
@@ -1044,13 +1057,14 @@ export function analyzeHumanTouch(rawText, options = {}) {
   if (words === 0) {
     humanScore = null;
   } else {
-    const scale = Math.max(1, words / 300);
-    // Deductions per blueprint pillar (capped so score stays meaningful)
-    const openerPenalty = Math.min(20, countsByCategory.opener * 10);
-    const powerPenalty = Math.min(24, (powerWordCoreCount * 4.5 + fillerPhraseCount * 4 + vagueIntensifierMatches.length * 1.5) / Math.sqrt(scale));
-    const symmetryPenalty = Math.min(18, symmetryPairCount * 7 + tricolons.length * 3.5 + parallelParagraphRuns.length * 5 + (emDashOverBudget ? 5 : 0));
-    const rhythmPenalty = Math.min(18, flatRuns.length * 6 + (sentences.length >= 4 && !hasShortSentence ? 5 : 0) + (sentences.length >= 5 && burstiness < 0.28 ? 6 : 0) + (!paragraphsVary ? 4 : 0));
-    const voicePenalty = Math.min(16, hedgingMatches.length * 4.5 + factCheck.vague.length * 5 + badAnchors.length * 3 + (!specificity.meetsFloor && words >= 150 ? 6 : 0));
+    const scale = Math.max(1, words / 350);
+    const rootScale = Math.sqrt(scale);
+    // Deductions per blueprint pillar (scaled by density so 20k-word dissertations score fairly)
+    const openerPenalty = Math.min(20, (countsByCategory.opener * 10) / Math.min(rootScale, 2.2));
+    const powerPenalty = Math.min(24, (powerWordCoreCount * 4.5 + fillerPhraseCount * 4 + vagueIntensifierMatches.length * 1.5) / rootScale);
+    const symmetryPenalty = Math.min(18, (symmetryPairCount * 7 + tricolons.length * 3.5 + parallelParagraphRuns.length * 5) / rootScale + (emDashOverBudget ? 5 : 0));
+    const rhythmPenalty = Math.min(18, (flatRuns.length * 6) / rootScale + (sentences.length >= 4 && !hasShortSentence ? 5 : 0) + (sentences.length >= 5 && burstiness < 0.28 ? 6 : 0) + (!paragraphsVary ? 4 : 0));
+    const voicePenalty = Math.min(16, (hedgingMatches.length * 4.5 + factCheck.vague.length * 5 + badAnchors.length * 3) / rootScale + (!specificity.meetsFloor && words >= 150 ? 6 : 0));
     const linkPenalty =
       docType === 'dissertation'
         ? words >= 250 && citations.count === 0

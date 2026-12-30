@@ -193,7 +193,17 @@ export function localHumanizePass(text, analysis, options = {}) {
  * or slice across sentences and citations.
  */
 export function splitIntoChunks(text, maxWords = 850) {
-  const paragraphs = text.split(/\n{2,}/);
+  const rawParagraphs = text.split(/\n{2,}/);
+  // If a block is still larger than maxWords (e.g. single-newline formatted text), split by single newline
+  const paragraphs = [];
+  for (const block of rawParagraphs) {
+    if (countWords(block) > maxWords && block.includes('\n')) {
+      paragraphs.push(...block.split('\n').filter(line => line.trim()));
+    } else {
+      paragraphs.push(block);
+    }
+  }
+
   const chunks = [];
   let current = [];
   let currentWords = 0;
@@ -342,15 +352,23 @@ export function buildHumanTouchPrompt(text, analysis, options = {}) {
 }
 
 export const GEMINI_MODELS = [
-  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Fast · Default)' },
-  { id: 'gemini-helium', label: 'Gemini Helium (Balanced)' },
-  { id: 'gemini-4-neon', label: 'Gemini 4 Neon (Frontier)' }
+  { id: 'gemini-helium', label: 'Gemini Helium (Recommended · Balanced)' },
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Fast)' },
+  { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash-Lite (High-Throughput)' },
+  { id: 'gemini-4-neon', label: 'Gemini 4 Neon (Frontier Deep Edit)' }
 ];
 
-export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+export const DEFAULT_GEMINI_MODEL = 'gemini-helium';
+
+const FAILOVER_ORDER = [
+  'gemini-helium',
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-4-hydrogen'
+];
 
 export function normalizeGeminiModel(model) {
-  const valid = new Set(GEMINI_MODELS.map(m => m.id));
+  const valid = new Set([...GEMINI_MODELS.map(m => m.id), 'gemini-4-hydrogen']);
   if (typeof model === 'string' && valid.has(model.trim())) {
     return model.trim();
   }
@@ -376,8 +394,34 @@ export function extractInteractionText(interaction) {
   return textParts.join('').trim();
 }
 
+function isTransientDemandError(status, message = '') {
+  return (
+    status === 429 ||
+    status === 503 ||
+    status === 500 ||
+    /high demand|overloaded|temporarily unavailable|try again later|rate limit|resource exhausted/i.test(message)
+  );
+}
+
+async function sleepWithAbort(ms, signal) {
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    if (signal) {
+      signal.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(timer);
+          reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+        },
+        { once: true }
+      );
+    }
+  });
+}
+
 /**
- * Single Gemini Interactions API (v1) REST request (BYOK).
+ * Single Gemini Interactions API (v1) REST request (BYOK) with automatic failover
+ * when a model experiences temporary high demand (503 / 429).
  * Uses store: false so drafts and dissertations are not stored server-side.
  */
 export async function rewriteWithGemini({
@@ -389,53 +433,77 @@ export async function rewriteWithGemini({
   docType,
   houseSample = '',
   houseDomains = [],
+  onStatus = () => {},
   signal
 }) {
   const cleanKey = (apiKey ?? '').trim();
   if (!cleanKey) {
     throw new Error('Add your Gemini API key to run live AI rewrites, or use the free Local Humanize / Copy Prompt options.');
   }
-  const activeModel = normalizeGeminiModel(model);
+  const primaryModel = normalizeGeminiModel(model);
+  const candidates = [primaryModel, ...FAILOVER_ORDER.filter(m => m !== primaryModel)];
   const prompt = buildHumanTouchPrompt(text, analysis, { voice, docType, houseSample, houseDomains });
 
-  const response = await fetch('https://generativelanguage.googleapis.com/v1/interactions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': cleanKey
-    },
-    signal,
-    body: JSON.stringify({
-      model: activeModel,
-      input: prompt,
-      store: false,
-      generation_config: {
-        temperature: docType === 'dissertation' ? 0.6 : 0.75
-      }
-    })
-  });
+  let lastError = null;
 
-  if (!response.ok) {
-    let message = `Gemini API returned HTTP ${response.status}.`;
-    try {
-      const errJson = await response.json();
-      if (errJson?.error?.message) message = errJson.error.message;
-    } catch {
-      // keep default message
+  for (let idx = 0; idx < candidates.length; idx++) {
+    const activeModel = candidates[idx];
+    if (idx > 0) {
+      onStatus(`${candidates[idx - 1]} busy — auto-switching to ${activeModel}…`);
+      await sleepWithAbort(600, signal);
     }
-    throw new Error(message);
+
+    const response = await fetch('https://generativelanguage.googleapis.com/v1/interactions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': cleanKey
+      },
+      signal,
+      body: JSON.stringify({
+        model: activeModel,
+        input: prompt,
+        store: false,
+        generation_config: {
+          temperature: docType === 'dissertation' ? 0.6 : 0.75
+        }
+      })
+    });
+
+    if (!response.ok) {
+      let message = `Gemini API returned HTTP ${response.status}.`;
+      try {
+        const errJson = await response.json();
+        if (errJson?.error?.message) message = errJson.error.message;
+      } catch {
+        // keep default message
+      }
+      lastError = new Error(message);
+      if (isTransientDemandError(response.status, message) && idx < candidates.length - 1) {
+        continue;
+      }
+      throw lastError;
+    }
+
+    const data = await response.json();
+    if (data?.status === 'failed' || data?.errors?.length) {
+      const errMsg = data?.errors?.[0]?.message || 'Gemini interaction failed.';
+      lastError = new Error(errMsg);
+      if (isTransientDemandError(503, errMsg) && idx < candidates.length - 1) {
+        continue;
+      }
+      throw lastError;
+    }
+
+    const output = extractInteractionText(data);
+    if (!output) {
+      lastError = new Error('Gemini returned an empty response. Try again or switch models.');
+      continue;
+    }
+    return { text: output, modelUsed: activeModel };
   }
 
-  const data = await response.json();
-  if (data?.status === 'failed' || data?.errors?.length) {
-    const errMsg = data?.errors?.[0]?.message || 'Gemini interaction failed.';
-    throw new Error(errMsg);
-  }
-  const output = extractInteractionText(data);
-  if (!output) {
-    throw new Error('Gemini returned an empty response. Try again or switch models.');
-  }
-  return output;
+  throw lastError || new Error('All Gemini models are currently busy. Try again in a moment or use Option 3 (Zero-Key Prompt).');
 }
 
 /**
@@ -452,33 +520,38 @@ export async function rewriteWithGeminiChunked({
   houseDomains = [],
   maxWordsPerChunk = 850,
   onProgress = () => {},
+  onStatus = () => {},
   signal
 }) {
   const chunks = splitIntoChunks(text, maxWordsPerChunk);
   const rewrittenChunks = [];
+  let activeModel = normalizeGeminiModel(model);
 
   for (let i = 0; i < chunks.length; i++) {
-    onProgress({ current: i + 1, total: chunks.length });
+    onProgress({ current: i + 1, total: chunks.length, model: activeModel });
     const chunkAnalysis =
       chunks.length === 1
         ? analysis
         : analyzeHumanTouch(chunks[i], { docType, houseDomains });
-    const out = await rewriteWithGemini({
+    const res = await rewriteWithGemini({
       apiKey,
-      model,
+      model: activeModel,
       text: chunks[i],
       analysis: chunkAnalysis,
       voice,
       docType,
       houseSample,
       houseDomains,
+      onStatus,
       signal
     });
-    rewrittenChunks.push(out);
+    activeModel = res.modelUsed;
+    rewrittenChunks.push(res.text);
   }
 
   return {
     text: rewrittenChunks.join('\n\n'),
-    chunksProcessed: chunks.length
+    chunksProcessed: chunks.length,
+    modelUsed: activeModel
   };
 }
