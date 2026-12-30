@@ -4,6 +4,7 @@ import {
   DEFAULT_HOUSE_DOMAINS,
   HOUSE_VOICES,
   SAMPLE_AI_DRAFT,
+  SAMPLE_DISSERTATION_DRAFT,
   TELL_CATEGORIES
 } from './blueprint.mjs';
 import {
@@ -11,7 +12,8 @@ import {
   autoSweepSafeTells,
   buildHumanTouchPrompt,
   computeWordDiff,
-  rewriteWithGemini
+  localHumanizePass,
+  rewriteWithGeminiChunked
 } from './humanizer.mjs';
 import { createReport, findings as neuralFindings, percent } from './report.mjs';
 
@@ -42,9 +44,11 @@ const state = {
   neuralWorker: null,
   neuralBusy: false,
   benchBusy: false,
+  aiAbortController: null,
   speaking: false,
   prefs: {
     theme: 'studio',
+    docType: 'article',
     voice: 'authoritative',
     houseDomains: [...DEFAULT_HOUSE_DOMAINS],
     houseSample: '',
@@ -59,6 +63,7 @@ function loadPreferences() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_PREFS_KEY) || '{}');
     if (saved.theme === 'paper' || saved.theme === 'studio') state.prefs.theme = saved.theme;
+    if (saved.docType === 'dissertation' || saved.docType === 'article') state.prefs.docType = saved.docType;
     if (HOUSE_VOICES.some(v => v.id === saved.voice)) state.prefs.voice = saved.voice;
     if (Array.isArray(saved.houseDomains) && saved.houseDomains.length) {
       state.prefs.houseDomains = saved.houseDomains;
@@ -74,6 +79,8 @@ function loadPreferences() {
     // Ignore restricted storage contexts
   }
   applyTheme(state.prefs.theme);
+  syncDocTypeUI();
+  syncQuickAiFields();
 }
 
 function savePreferences() {
@@ -96,6 +103,21 @@ function applyTheme(theme) {
   state.prefs.theme = theme;
   document.documentElement.setAttribute('data-theme', theme);
   $('theme-label').textContent = theme === 'studio' ? 'Paper mode' : 'Studio mode';
+}
+
+function syncDocTypeUI() {
+  for (const btn of document.querySelectorAll('[data-doc-type]')) {
+    const active = btn.dataset.docType === state.prefs.docType;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  }
+}
+
+function syncQuickAiFields() {
+  const keyEl = $('quick-gemini-key');
+  const modelEl = $('quick-gemini-model');
+  if (keyEl && keyEl.value !== state.geminiKey) keyEl.value = state.geminiKey;
+  if (modelEl && modelEl.value !== state.prefs.geminiModel) modelEl.value = state.prefs.geminiModel;
 }
 
 /* ==================== STATUS & BANNER HELPERS ==================== */
@@ -170,7 +192,7 @@ function setEditorView(view) {
 
 function setInspectorView(view) {
   state.inspectorView = view;
-  const views = ['tells', 'facts', 'neural'];
+  const views = ['tells', 'humanize', 'facts', 'neural'];
   for (const key of views) {
     const active = key === view;
     const tab = $(`insptab-${key}`);
@@ -221,6 +243,7 @@ function setDraftText(nextText, { recordUndo = false, diffBaseline = null, diffN
 
 function runLiveAnalysis() {
   state.analysis = analyzeHumanTouch(state.text, {
+    docType: state.prefs.docType,
     houseDomains: state.prefs.houseDomains
   });
   renderAll();
@@ -234,12 +257,16 @@ function renderAll() {
   $('word-count').textContent = `${fmtInt.format(a.words)} words`;
   $('read-time').textContent = hasText ? `${a.readingMinutes} min read` : '0 min read';
 
-  // Toolbar enable/disable
+  // Toolbar & Humanizer panel enable/disable
   const safeCount = a.findings.filter(f => f.replacements?.some(r => r.safe)).length;
   $('auto-sweep').disabled = safeCount === 0;
   $('sweep-count').hidden = safeCount === 0;
   $('sweep-count').textContent = String(safeCount);
   $('ai-rewrite-btn').disabled = !hasText;
+  $('run-local-humanize').disabled = !hasText;
+  $('run-chunked-ai').disabled = !hasText || Boolean(state.aiAbortController);
+  $('hum-copy-prompt').disabled = !hasText;
+  $('apply-paste-back').disabled = !hasText || !$('paste-back-input').value.trim();
   $('read-aloud-btn').disabled = !hasText || !('speechSynthesis' in window);
   $('copy-prompt-btn').disabled = !hasText;
   $('copy-text-btn').disabled = !hasText;
@@ -755,21 +782,34 @@ function renderFactCheckInspector() {
     linksEl.append(row);
   };
 
-  addAuditRow(
-    'Outbound authoritative links',
-    `${a.links.external.length} / 3–6 target`,
-    a.links.external.length >= 3 ? 'good' : a.words ? 'danger' : 'neutral'
-  );
-  addAuditRow(
-    `Internal links (${a.links.houseDomains.join(', ')})`,
-    `${a.links.internal.length} / 1–2 target`,
-    a.links.internal.length >= 1 ? 'good' : a.words ? 'warn' : 'neutral'
-  );
-  addAuditRow(
-    'Descriptive anchor text',
-    a.links.badAnchors.length ? `${a.links.badAnchors.length} generic/bare` : a.links.all.length ? 'All descriptive' : 'No links yet',
-    a.links.badAnchors.length ? 'danger' : a.links.all.length ? 'good' : 'neutral'
-  );
+  if (a.docType === 'dissertation') {
+    addAuditRow(
+      'Academic in-text citations',
+      `${a.citations?.count ?? 0} detected`,
+      (a.citations?.count ?? 0) >= 2 ? 'good' : a.words ? 'warn' : 'neutral'
+    );
+    addAuditRow(
+      'Section headings',
+      `${a.subheads.length} detected`,
+      a.subheads.length >= 1 ? 'good' : 'neutral'
+    );
+  } else {
+    addAuditRow(
+      'Outbound authoritative links',
+      `${a.links.external.length} / 3–6 target`,
+      a.links.external.length >= 3 ? 'good' : a.words ? 'danger' : 'neutral'
+    );
+    addAuditRow(
+      `Internal links (${a.links.houseDomains.join(', ')})`,
+      `${a.links.internal.length} / 1–2 target`,
+      a.links.internal.length >= 1 ? 'good' : a.words ? 'warn' : 'neutral'
+    );
+    addAuditRow(
+      'Descriptive anchor text',
+      a.links.badAnchors.length ? `${a.links.badAnchors.length} generic/bare` : a.links.all.length ? 'All descriptive' : 'No links yet',
+      a.links.badAnchors.length ? 'danger' : a.links.all.length ? 'good' : 'neutral'
+    );
+  }
   addAuditRow(
     'Experiential specifics (§4.1)',
     `${a.voiceSignals.specificity.count} (${a.voiceSignals.specificity.per300.toFixed(1)} / 300w)`,
@@ -1271,6 +1311,7 @@ function commitSettingsFromDialog() {
   state.prefs.rememberKey = $('remember-key-checkbox').checked;
   state.geminiKey = $('gemini-key-input').value.trim();
   savePreferences();
+  syncQuickAiFields();
   runLiveAnalysis();
   $('settings-dialog').close();
   showBanner('Saved house voice & AI Assist preferences.', 'success');
@@ -1282,52 +1323,120 @@ async function copyTailoredPrompt() {
     return;
   }
   const prompt = buildHumanTouchPrompt(state.text, state.analysis, {
+    docType: state.prefs.docType,
     voice: state.prefs.voice,
     houseSample: state.prefs.houseSample,
     houseDomains: state.prefs.houseDomains
   });
   try {
     await navigator.clipboard.writeText(prompt);
-    showBanner('Copied tailored Human Touch rewrite prompt to clipboard.', 'success');
+    showBanner(
+      `Copied tailored ${state.prefs.docType === 'dissertation' ? 'Academic / Dissertation' : 'Human Touch'} rewrite prompt to clipboard.`,
+      'success'
+    );
   } catch {
     showBanner('Could not access clipboard — check browser permissions.', 'error');
   }
 }
 
-async function runAiHumanize() {
+function runLocalHumanize() {
   if (!state.text.trim()) return;
-  if (!state.geminiKey) {
-    openSettingsDialog();
-    showBanner('Add a Gemini API key for live 1-click AI Humanize, or click "Copy tailored rewrite prompt".', 'info', 6000);
+  const before = state.text;
+  const trimTricolons = $('opt-trim-tricolons')?.checked ?? true;
+  const breakRhythm = $('opt-break-rhythm')?.checked ?? true;
+  const { text: humanized, changes } = localHumanizePass(state.text, state.analysis, {
+    trimTricolons,
+    breakRhythm
+  });
+  if (!changes.length) {
+    showBanner('No remaining mechanical tells to clean locally. Use Full AI Humanize or Zero-Key Prompt to rewrite sentence structure.', 'info', 6000);
     return;
   }
-  const btn = $('ai-rewrite-btn');
-  const origLabel = btn.textContent;
+  setDraftText(humanized, {
+    recordUndo: true,
+    diffBaseline: before,
+    diffNote: `Local Humanize cleaned ${changes.length} tell${changes.length === 1 ? '' : 's'} (offline).`
+  });
+  setEditorView('diff');
+  showBanner(`Local Humanize applied ${changes.length} edits! Review the Diff, then re-run RoBERTa scan.`, 'success', 6000);
+}
+
+async function runChunkedAiHumanize() {
+  if (!state.text.trim()) return;
+  const quickKey = $('quick-gemini-key')?.value.trim();
+  const quickModel = $('quick-gemini-model')?.value;
+  if (quickKey) {
+    state.geminiKey = quickKey;
+    if (quickModel) state.prefs.geminiModel = quickModel;
+    savePreferences();
+  }
+  if (!state.geminiKey) {
+    setInspectorView('humanize');
+    $('quick-gemini-key')?.focus();
+    showBanner('Paste your free Gemini API key in step 2 (or use step 1 offline / step 3 zero-key prompt).', 'info', 6500);
+    return;
+  }
+
+  const controller = new AbortController();
+  state.aiAbortController = controller;
+  const btn = $('run-chunked-ai');
+  const topBtn = $('ai-rewrite-btn');
+  const cancelBtn = $('cancel-chunked-ai');
+  const statusEl = $('ai-humanize-status');
+  const progEl = $('ai-humanize-progress');
+
   btn.disabled = true;
-  btn.textContent = 'Humanizing…';
+  topBtn.disabled = true;
+  cancelBtn.hidden = false;
+  statusEl.hidden = false;
+  progEl.hidden = false;
+  statusEl.textContent = 'Preparing chunked Human Touch rewrite…';
+  progEl.removeAttribute('value');
+
   try {
     const before = state.text;
-    const rewritten = await rewriteWithGemini({
+    const { text: rewritten, chunksProcessed } = await rewriteWithGeminiChunked({
       apiKey: state.geminiKey,
       model: state.prefs.geminiModel,
       text: state.text,
       analysis: state.analysis,
       voice: state.prefs.voice,
+      docType: state.prefs.docType,
       houseSample: state.prefs.houseSample,
-      houseDomains: state.prefs.houseDomains
+      houseDomains: state.prefs.houseDomains,
+      signal: controller.signal,
+      onProgress({ current, total }) {
+        progEl.max = total;
+        progEl.value = current - 1;
+        statusEl.textContent =
+          total > 1
+            ? `Humanizing section ${current} of ${total} (${state.prefs.docType === 'dissertation' ? 'preserving citations' : 'Human Touch rules'})…`
+            : 'Humanizing draft with Gemini…';
+      }
     });
+    progEl.value = progEl.max || 1;
     setDraftText(rewritten, {
       recordUndo: true,
       diffBaseline: before,
-      diffNote: `AI Humanize (${state.prefs.geminiModel} · ${state.prefs.voice} voice)`
+      diffNote: `AI Humanize (${state.prefs.geminiModel} · ${chunksProcessed} section${chunksProcessed === 1 ? '' : 's'} · ${state.prefs.voice})`
     });
     setEditorView('diff');
-    showBanner('Draft humanized! Review the diff, verify every [VERIFY] / fact, and re-run RoBERTa scan.', 'success', 7000);
+    statusEl.textContent = `Done! Humanized ${chunksProcessed} section${chunksProcessed === 1 ? '' : 's'}. Review the Diff and re-run RoBERTa scan.`;
+    showBanner('Draft humanized! Review the Diff, verify citations/facts, and re-run RoBERTa scan.', 'success', 7000);
   } catch (err) {
-    showBanner(err.message || 'AI Humanize failed.', 'error', 7000);
+    if (err.name === 'AbortError') {
+      statusEl.textContent = 'AI Humanize cancelled.';
+      showBanner('AI Humanize cancelled.', 'info');
+    } else {
+      statusEl.textContent = err.message || 'AI Humanize failed.';
+      showBanner(err.message || 'AI Humanize failed.', 'error', 7000);
+    }
   } finally {
+    state.aiAbortController = null;
+    cancelBtn.hidden = true;
+    progEl.hidden = true;
     btn.disabled = !state.analysis.words;
-    btn.textContent = origLabel;
+    topBtn.disabled = !state.analysis.words;
   }
 }
 
@@ -1390,6 +1499,26 @@ function init() {
   // Inspector sub-tabs
   wireTablist('.inspector [role="tab"]', tab => setInspectorView(tab.dataset.inspector));
 
+  // Document Mode switcher (Article vs Dissertation)
+  for (const btn of document.querySelectorAll('[data-doc-type]')) {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.docType;
+      if (state.prefs.docType === next) return;
+      state.prefs.docType = next;
+      state.prefs.voice = next === 'dissertation' ? 'academic' : 'authoritative';
+      syncDocTypeUI();
+      savePreferences();
+      runLiveAnalysis();
+      showBanner(
+        next === 'dissertation'
+          ? 'Switched to Dissertation / Academic mode (citations protected, blog link checks off).'
+          : 'Switched to Article / Blog mode (full Human Touch editorial & link checks).',
+        'info',
+        5000
+      );
+    });
+  }
+
   // Theme toggle
   $('theme-toggle').addEventListener('click', () => {
     applyTheme(state.prefs.theme === 'studio' ? 'paper' : 'studio');
@@ -1407,16 +1536,19 @@ function init() {
     inputTimer = setTimeout(runLiveAnalysis, 120);
   });
 
-  // Sample draft
+  // Sample draft (smart per Document Mode)
   $('load-sample').addEventListener('click', () => {
     $('selected-file').hidden = true;
-    setDraftText(SAMPLE_AI_DRAFT, {
+    const isDiss = state.prefs.docType === 'dissertation';
+    setDraftText(isDiss ? SAMPLE_DISSERTATION_DRAFT : SAMPLE_AI_DRAFT, {
       recordUndo: Boolean(state.text),
       diffBaseline: null,
-      filename: 'Sample AI Draft (African Mobile Payments)'
+      filename: isDiss
+        ? 'Sample Dissertation Excerpt (Digital Credit)'
+        : 'Sample AI Draft (African Mobile Payments)'
     });
     setEditorView('annotated');
-    showBanner('Loaded sample AI draft. Click any highlight or hit "Auto-sweep safe tells".', 'success', 6000);
+    showBanner('Loaded sample AI draft. Click any highlight, or open the Humanize tab.', 'success', 6000);
   });
 
   // Clear draft
@@ -1440,7 +1572,8 @@ function init() {
     const before = state.text;
     const { text: swept, changes } = autoSweepSafeTells(state.text, state.analysis);
     if (!changes.length) {
-      showBanner('No safe mechanical tells left to sweep. Review highlighted structural/voice items manually.', 'info');
+      setInspectorView('humanize');
+      showBanner('Mechanical tells are clean! Use the Humanize tab for full paragraph rewriting.', 'info');
       return;
     }
     setDraftText(swept, {
@@ -1449,7 +1582,46 @@ function init() {
       diffNote: `Auto-Sweep cleaned ${changes.length} mechanical AI tell${changes.length === 1 ? '' : 's'}.`
     });
     setEditorView('diff');
-    showBanner(`Auto-Sweep cleaned ${changes.length} AI tells! Review the diff or switch to Annotated.`, 'success', 6000);
+    showBanner(`Auto-Sweep cleaned ${changes.length} AI tells! Review the diff or open Humanize for deeper rewrites.`, 'success', 6000);
+  });
+
+  // Guided Humanizer tab controls
+  $('ai-rewrite-btn').addEventListener('click', () => {
+    setInspectorView('humanize');
+    if (state.geminiKey) {
+      runChunkedAiHumanize();
+    } else {
+      showBanner('Choose Local Humanize (offline), paste a free Gemini key for full chunked rewrite, or Copy Prompt.', 'info', 6000);
+    }
+  });
+  $('run-local-humanize').addEventListener('click', runLocalHumanize);
+  $('run-chunked-ai').addEventListener('click', runChunkedAiHumanize);
+  $('cancel-chunked-ai').addEventListener('click', () => state.aiAbortController?.abort());
+  $('quick-gemini-key').addEventListener('change', () => {
+    state.geminiKey = $('quick-gemini-key').value.trim();
+    savePreferences();
+  });
+  $('quick-gemini-model').addEventListener('change', () => {
+    state.prefs.geminiModel = $('quick-gemini-model').value;
+    savePreferences();
+  });
+  $('hum-copy-prompt').addEventListener('click', copyTailoredPrompt);
+  $('paste-back-input').addEventListener('input', () => {
+    $('apply-paste-back').disabled = !state.analysis.words || !$('paste-back-input').value.trim();
+  });
+  $('apply-paste-back').addEventListener('click', () => {
+    const pasted = $('paste-back-input').value.trim();
+    if (!pasted) return;
+    const before = state.text;
+    setDraftText(pasted, {
+      recordUndo: true,
+      diffBaseline: before,
+      diffNote: 'Applied pasted humanized revision'
+    });
+    $('paste-back-input').value = '';
+    $('apply-paste-back').disabled = true;
+    setEditorView('diff');
+    showBanner('Applied humanized revision! Inspect the Diff and re-run RoBERTa scan.', 'success', 6000);
   });
 
   // Undo
@@ -1484,9 +1656,6 @@ function init() {
   });
   $('copy-prompt-btn').addEventListener('click', copyTailoredPrompt);
   $('export-report-btn').addEventListener('click', handleExportReport);
-
-  // AI Humanize
-  $('ai-rewrite-btn').addEventListener('click', runAiHumanize);
 
   // Neural scan controls
   $('run-neural').addEventListener('click', startNeuralScan);

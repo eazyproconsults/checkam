@@ -2,8 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { analyzeHumanTouch } from '../analyzer.mjs';
-import { CHECKLIST_SPEC, SAMPLE_AI_DRAFT } from '../blueprint.mjs';
-import { applyFix, autoSweepSafeTells, buildHumanTouchPrompt, computeWordDiff } from '../humanizer.mjs';
+import { CHECKLIST_SPEC, SAMPLE_AI_DRAFT, SAMPLE_DISSERTATION_DRAFT } from '../blueprint.mjs';
+import {
+  applyFix,
+  autoSweepSafeTells,
+  buildHumanTouchPrompt,
+  computeWordDiff,
+  localHumanizePass,
+  splitIntoChunks
+} from '../humanizer.mjs';
 import { createReport } from '../report.mjs';
 
 test('detects all five Human Touch AI tell categories on sample AI draft', () => {
@@ -122,3 +129,37 @@ test('computeWordDiff, buildHumanTouchPrompt, and createReport work end-to-end',
   assert.match(html, /Checkam Editorial & AI Integrity Report/);
   assert.match(html, /Ship-Ready Checklist/);
 });
+
+test('dissertation mode detects academic citations and skips blog link penalties', () => {
+  const analysis = analyzeHumanTouch(SAMPLE_DISSERTATION_DRAFT, { docType: 'dissertation' });
+  assert.equal(analysis.docType, 'dissertation');
+  assert.equal(analysis.citations.count, 3, 'should detect (Okafor, 2023), (Adeyemi & Mensah, 2022), (World Bank, 2024)');
+
+  const byId = Object.fromEntries(analysis.checklist.map(item => [item.id, item]));
+  assert.equal(byId['outbound-links'].status, 'pass', 'academic citations should satisfy sourcing check');
+  assert.equal(byId['internal-links'].status, 'pass', 'blog internal links should not fail dissertations');
+
+  const prompt = buildHumanTouchPrompt(SAMPLE_DISSERTATION_DRAFT, analysis, { docType: 'dissertation' });
+  assert.match(prompt, /Preserve EVERY in-text citation verbatim/);
+});
+
+test('localHumanizePass cleans tells and tricolons while preserving academic citations, and splitIntoChunks chunks cleanly', () => {
+  const before = analyzeHumanTouch(SAMPLE_DISSERTATION_DRAFT, { docType: 'dissertation' });
+  const { text: afterText, changes } = localHumanizePass(SAMPLE_DISSERTATION_DRAFT, before, {
+    trimTricolons: true,
+    breakRhythm: true
+  });
+  const after = analyzeHumanTouch(afterText, { docType: 'dissertation' });
+
+  assert.ok(changes.length >= 6);
+  assert.ok(after.humanScore > before.humanScore, `expected score lift (${before.humanScore} -> ${after.humanScore})`);
+  assert.ok(afterText.includes('(Okafor, 2023)'), 'must preserve Okafor citation');
+  assert.ok(afterText.includes('(Adeyemi & Mensah, 2022)'), 'must preserve Adeyemi & Mensah citation');
+  assert.ok(afterText.includes('(World Bank, 2024)'), 'must preserve World Bank citation');
+
+  const bigDoc = Array.from({ length: 12 }, (_, i) => `Paragraph ${i + 1}: ` + 'word '.repeat(140)).join('\n\n');
+  const chunks = splitIntoChunks(bigDoc, 500);
+  assert.ok(chunks.length >= 4, `expected >= 4 chunks, got ${chunks.length}`);
+  assert.equal(chunks.join('\n\n'), bigDoc, 'rejoined chunks must match original text exactly');
+});
+

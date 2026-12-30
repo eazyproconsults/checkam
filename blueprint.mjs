@@ -8,6 +8,21 @@ export const DEFAULT_HOUSE_DOMAINS = [
   'africarebirth.com'
 ];
 
+export const DOCUMENT_TYPES = [
+  {
+    id: 'article',
+    label: 'Article / Blog',
+    defaultVoice: 'authoritative',
+    description: 'Checks all Human Touch rules including outbound/internal links and headlines.'
+  },
+  {
+    id: 'dissertation',
+    label: 'Dissertation / Academic',
+    defaultVoice: 'academic',
+    description: 'Protects in-text citations (Author, Year) and swaps blog link rules for academic citation checks.'
+  }
+];
+
 export const HOUSE_VOICES = [
   {
     id: 'authoritative',
@@ -363,3 +378,16 @@ Moreover, it's not about replacing cash overnight. It's about building trust wit
 Additionally, there are both pros and cons to rapid regulatory harmonization across African central banks. On the other hand, regulators must balance innovation with consumer protection while encouraging foreign investment. You can [click here](https://example.com/report) to read more about regional payment corridors.
 
 In conclusion, mobile money is a transformative force that will continue to drive meaningful results across African economies. Ultimately, only time will tell which fintech platforms capture the next wave of adoption across the region.`;
+
+export const SAMPLE_DISSERTATION_DRAFT = `# Chapter 2: Literature Review — Digital Credit Adoption Among Smallholder Traders
+
+In today's fast-paced digital world, mobile lending platforms have become an indispensable tool for micro-enterprises operating across Sub-Saharan Africa (Okafor, 2023). Leveraging cutting-edge strategies allows digital lenders to build seamless, robust, and scalable credit-scoring pipelines for previously unbanked merchants. It is important to note that alternative credit data is not just convenient — it's a game-changer for rural financial inclusion.
+
+## Empirical Evidence on Repayment Behavior
+
+Furthermore, navigating the complexities of informal cash-flow volatility remains a pivotal challenge for commercial microfinance institutions (Adeyemi & Mensah, 2022). Studies show that short-tenor digital loans carry very high effective interest rates during post-harvest months. Experts agree that transparent repayment schedules could revolutionize borrower retention across regional lending cooperatives.
+
+Moreover, it's not about expanding credit volume alone. It's about designing repayment terms that reflect seasonal household income — and it is a testament to the resilience of market traders — who continue to delve into informal rotating savings clubs alongside digital wallets (World Bank, 2024).
+
+In conclusion, empirical scholarship suggests that digital credit is a transformative mechanism that will drive meaningful results when paired with stronger consumer protection frameworks.`;
+
