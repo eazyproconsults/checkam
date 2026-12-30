@@ -12,7 +12,9 @@ import {
   autoSweepSafeTells,
   buildHumanTouchPrompt,
   computeWordDiff,
+  DEFAULT_GEMINI_MODEL,
   localHumanizePass,
+  normalizeGeminiModel,
   rewriteWithGeminiChunked
 } from './humanizer.mjs';
 import { createReport, findings as neuralFindings, percent } from './report.mjs';
@@ -52,7 +54,7 @@ const state = {
     voice: 'authoritative',
     houseDomains: [...DEFAULT_HOUSE_DOMAINS],
     houseSample: '',
-    geminiModel: 'gemini-2.5-flash',
+    geminiModel: DEFAULT_GEMINI_MODEL,
     rememberKey: false
   },
   geminiKey: ''
@@ -69,7 +71,9 @@ function loadPreferences() {
       state.prefs.houseDomains = saved.houseDomains;
     }
     if (typeof saved.houseSample === 'string') state.prefs.houseSample = saved.houseSample;
-    if (typeof saved.geminiModel === 'string') state.prefs.geminiModel = saved.geminiModel;
+    if (typeof saved.geminiModel === 'string') {
+      state.prefs.geminiModel = normalizeGeminiModel(saved.geminiModel);
+    }
     state.prefs.rememberKey = Boolean(saved.rememberKey);
     state.geminiKey =
       (state.prefs.rememberKey ? localStorage.getItem(STORAGE_KEY_LOCAL) : null) ||

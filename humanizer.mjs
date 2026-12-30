@@ -341,12 +341,48 @@ export function buildHumanTouchPrompt(text, analysis, options = {}) {
   return parts.join('\n');
 }
 
+export const GEMINI_MODELS = [
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Fast · Default)' },
+  { id: 'gemini-helium', label: 'Gemini Helium (Balanced)' },
+  { id: 'gemini-4-neon', label: 'Gemini 4 Neon (Frontier)' }
+];
+
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
+export function normalizeGeminiModel(model) {
+  const valid = new Set(GEMINI_MODELS.map(m => m.id));
+  if (typeof model === 'string' && valid.has(model.trim())) {
+    return model.trim();
+  }
+  return DEFAULT_GEMINI_MODEL;
+}
+
+export function extractInteractionText(interaction) {
+  const steps = Array.isArray(interaction?.steps) ? interaction.steps : [];
+  const textParts = [];
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const step = steps[i];
+    if (step?.type === 'model_output') {
+      const content = Array.isArray(step.content) ? step.content : [];
+      const chunk = content
+        .filter(item => item?.type === 'text' && typeof item.text === 'string')
+        .map(item => item.text)
+        .join('');
+      if (chunk) textParts.unshift(chunk);
+    } else if (textParts.length > 0) {
+      break;
+    }
+  }
+  return textParts.join('').trim();
+}
+
 /**
- * Single Gemini REST request (BYOK).
+ * Single Gemini Interactions API (v1) REST request (BYOK).
+ * Uses store: false so drafts and dissertations are not stored server-side.
  */
 export async function rewriteWithGemini({
   apiKey,
-  model = 'gemini-2.5-flash',
+  model = DEFAULT_GEMINI_MODEL,
   text,
   analysis,
   voice,
@@ -359,16 +395,21 @@ export async function rewriteWithGemini({
   if (!cleanKey) {
     throw new Error('Add your Gemini API key to run live AI rewrites, or use the free Local Humanize / Copy Prompt options.');
   }
+  const activeModel = normalizeGeminiModel(model);
   const prompt = buildHumanTouchPrompt(text, analysis, { voice, docType, houseSample, houseDomains });
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cleanKey)}`;
 
-  const response = await fetch(endpoint, {
+  const response = await fetch('https://generativelanguage.googleapis.com/v1/interactions', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': cleanKey
+    },
     signal,
     body: JSON.stringify({
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: {
+      model: activeModel,
+      input: prompt,
+      store: false,
+      generation_config: {
         temperature: docType === 'dissertation' ? 0.6 : 0.75
       }
     })
@@ -386,7 +427,11 @@ export async function rewriteWithGemini({
   }
 
   const data = await response.json();
-  const output = data?.candidates?.[0]?.content?.parts?.map(p => p.text ?? '').join('').trim();
+  if (data?.status === 'failed' || data?.errors?.length) {
+    const errMsg = data?.errors?.[0]?.message || 'Gemini interaction failed.';
+    throw new Error(errMsg);
+  }
+  const output = extractInteractionText(data);
   if (!output) {
     throw new Error('Gemini returned an empty response. Try again or switch models.');
   }
@@ -398,7 +443,7 @@ export async function rewriteWithGemini({
  */
 export async function rewriteWithGeminiChunked({
   apiKey,
-  model = 'gemini-2.5-flash',
+  model = DEFAULT_GEMINI_MODEL,
   text,
   analysis,
   voice,
