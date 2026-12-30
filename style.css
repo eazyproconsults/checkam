@@ -1688,6 +1688,78 @@ dialog.modal::backdrop {
 }
 
 /* ==================== RESPONSIVE ==================== */
+/* ==================== DOCUMENT MODE & HUMANIZER PANEL ==================== */
+.segmented {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  gap: 3px;
+}
+
+.seg-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 6px 11px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.seg-btn:hover {
+  color: var(--text);
+}
+
+.seg-btn.active {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.humanize-stack {
+  gap: 12px;
+}
+
+.hum-card {
+  background: var(--surface-inset);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.hum-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hum-head h3 {
+  margin: 0;
+  font-size: 14.5px;
+}
+
+.hum-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hum-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 @media (max-width: 1020px) {
   .score-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));

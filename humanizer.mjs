@@ -1,3 +1,4 @@
+import { analyzeHumanTouch, countWords } from './analyzer.mjs';
 import { HOUSE_VOICES } from './blueprint.mjs';
 
 function isCapitalized(str) {
@@ -16,7 +17,6 @@ function matchVerbInflection(matched, replacement) {
   if (!replacement || replacement.includes('[') || replacement.includes(' ')) {
     return replacement;
   }
-  // Handle simple -ing / -ed / -s inflections for single-word verb swaps like leverage -> use, revolutionize -> reshape
   if (lower.endsWith('ing') && !replacement.endsWith('ing')) {
     if (replacement.endsWith('e') && !replacement.endsWith('ee')) {
       return replacement.slice(0, -1) + 'ing';
@@ -41,12 +41,11 @@ function matchVerbInflection(matched, replacement) {
 export function applyFix(text, finding, replacementValue) {
   const before = text.slice(0, finding.start);
   const matched = text.slice(finding.start, finding.end);
-  let after = text.slice(finding.end);
+  const after = text.slice(finding.end);
 
   const atSentenceStart = /(?:^|[.!?\n]\s*)$/.test(before);
   let nextReplacement = replacementValue;
 
-  // Em-dash cleanup: "word — word" -> "word, word" or "word. Word"
   if (finding.ruleId === 'em-dash-overuse') {
     const cleanBefore = before.replace(/[ \t]+$/, '');
     const cleanAfter = after.replace(/^[ \t]+/, '');
@@ -58,32 +57,25 @@ export function applyFix(text, finding, replacementValue) {
     }
   }
 
-  // Deletion / cut
   if (nextReplacement === '') {
-    // Strip trailing comma or horizontal spaces after the cut phrase
     let trimmedAfter = after.replace(/^[ \t]*,?[ \t]*/, '');
     if (atSentenceStart) {
       trimmedAfter = capitalizeFirst(trimmedAfter);
-      // Avoid dangling space right after newline or punctuation
       return before + trimmedAfter;
     }
-    // Avoid double space between before and after
     const needsSpace = /[A-Za-z0-9]$/.test(before) && /^[A-Za-z0-9]/.test(trimmedAfter);
     const cleanBefore = before.replace(/[ \t]+$/, '');
     return cleanBefore + (needsSpace ? ' ' : '') + trimmedAfter;
   }
 
-  // Inflect single-word verb replacements when appropriate
   if (finding.ruleId?.startsWith('pw-')) {
     nextReplacement = matchVerbInflection(matched, nextReplacement);
   }
 
-  // Preserve leading capitalization
   if (isCapitalized(matched) || atSentenceStart) {
     nextReplacement = capitalizeFirst(nextReplacement);
   }
 
-  // If replacing "It is important to note that" with "Note that", ensure trailing space stays clean
   return before + nextReplacement + after;
 }
 
@@ -106,7 +98,6 @@ export function autoSweepSafeTells(text, analysis) {
 
   for (const item of candidates) {
     const beforeSlice = updated.slice(item.finding.start, item.finding.end);
-    // Sanity check offset hasn't been invalidated
     if (beforeSlice !== item.finding.matchedText) continue;
     updated = applyFix(updated, item.finding, item.replacement);
     changes.push({
@@ -117,7 +108,6 @@ export function autoSweepSafeTells(text, analysis) {
     });
   }
 
-  // Tidy stray horizontal double spaces without disturbing newlines
   updated = updated
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/[ \t]+([.,;:!?])/g, '$1')
@@ -128,6 +118,106 @@ export function autoSweepSafeTells(text, analysis) {
 }
 
 /**
+ * Stronger offline Local Humanize Pass:
+ * 1) Sweeps mechanical AI tells & clichés
+ * 2) Optionally trims robotic A, B, and C tricolons
+ * 3) Optionally breaks flat 3+ sentence rhythm runs by splitting compound sentences cleanly
+ */
+export function localHumanizePass(text, analysis, options = {}) {
+  const { trimTricolons = true, breakRhythm = true } = options;
+  const firstPass = autoSweepSafeTells(text, analysis);
+  let updated = firstPass.text;
+  const changes = [...firstPass.changes];
+
+  if (trimTricolons) {
+    const mid = analyzeHumanTouch(updated, {
+      docType: analysis.docType,
+      houseDomains: analysis.links?.houseDomains
+    });
+    const tricolons = mid.findings
+      .filter(f => f.ruleId === 'tricolon' && f.replacements?.length)
+      .sort((a, b) => b.start - a.start);
+    for (const tri of tricolons) {
+      if (updated.slice(tri.start, tri.end) !== tri.matchedText) continue;
+      const rep = tri.replacements[0].value;
+      updated = applyFix(updated, tri, rep);
+      changes.push({
+        ruleId: 'tricolon',
+        from: tri.matchedText,
+        to: rep,
+        label: 'Trimmed AI tricolon'
+      });
+    }
+  }
+
+  if (breakRhythm) {
+    const mid = analyzeHumanTouch(updated, {
+      docType: analysis.docType,
+      houseDomains: analysis.links?.houseDomains
+    });
+    // Pick the middle sentence of each flat run and split a clean compound clause if possible
+    const splitTargets = [];
+    for (const run of mid.rhythm.flatRuns) {
+      const targetIdx = run.startSentence + 1;
+      const sent = mid.sentences[targetIdx];
+      if (!sent || sent.words < 14) continue;
+      // Avoid splitting inside direct quotes
+      if (/[“"]/.test(sent.text)) continue;
+      const splitMatch = sent.text.match(/^(.{25,}?)(?:,\s+(?:and|while|whereas|so)\s+|;\s+)(.{20,})$/i);
+      if (!splitMatch) continue;
+      // Avoid splitting inside parentheses (e.g. citations)
+      const opens = (splitMatch[1].match(/\(/g) ?? []).length;
+      const closes = (splitMatch[1].match(/\)/g) ?? []).length;
+      if (opens !== closes) continue;
+      const rewritten = `${splitMatch[1].trim()}. ${capitalizeFirst(splitMatch[2].trim())}`;
+      splitTargets.push({ start: sent.start, end: sent.end, from: sent.text, to: rewritten });
+    }
+    splitTargets.sort((a, b) => b.start - a.start);
+    for (const t of splitTargets) {
+      if (updated.slice(t.start, t.end) !== t.from) continue;
+      updated = updated.slice(0, t.start) + t.to + updated.slice(t.end);
+      changes.push({
+        ruleId: 'rhythm-split',
+        from: t.from.slice(0, 48) + '…',
+        to: 'Split into varied lengths',
+        label: 'Broke flat sentence rhythm'
+      });
+    }
+  }
+
+  return { text: updated, changes };
+}
+
+/**
+ * Paragraph-aware chunker for long dissertations and essays so AI rewrites never truncate
+ * or slice across sentences and citations.
+ */
+export function splitIntoChunks(text, maxWords = 850) {
+  const paragraphs = text.split(/\n{2,}/);
+  const chunks = [];
+  let current = [];
+  let currentWords = 0;
+
+  for (const para of paragraphs) {
+    const pWords = countWords(para);
+    if (current.length > 0 && currentWords + pWords > maxWords) {
+      chunks.push(current.join('\n\n'));
+      current = [para];
+      currentWords = pWords;
+    } else {
+      current.push(para);
+      currentWords += pWords;
+    }
+  }
+
+  if (current.length > 0) {
+    chunks.push(current.join('\n\n'));
+  }
+
+  return chunks;
+}
+
+/**
  * Word-level LCS diff for clear Before/After manuscript inspection.
  */
 export function computeWordDiff(beforeText, afterText) {
@@ -135,7 +225,6 @@ export function computeWordDiff(beforeText, afterText) {
   const a = tokenize(beforeText);
   const b = tokenize(afterText);
 
-  // Guard huge documents with a simple line-level diff to keep rendering instant
   if (a.length * b.length > 2_500_000) {
     const la = beforeText.split('\n');
     const lb = afterText.split('\n');
@@ -185,7 +274,6 @@ export function computeWordDiff(beforeText, afterText) {
   while (i < m) rawOps.push({ type: 'del', value: a[i++] });
   while (j < n) rawOps.push({ type: 'add', value: b[j++] });
 
-  // Merge adjacent runs of the same type
   const merged = [];
   for (const op of rawOps) {
     const prev = merged.at(-1);
@@ -200,10 +288,12 @@ export function computeWordDiff(beforeText, afterText) {
 
 /**
  * Build a tailored editorial rewrite prompt grounded in "The Human Touch" blueprint
- * and the exact tells detected in the user's current draft.
+ * and the exact tells detected in the user's current draft (Article or Dissertation mode).
  */
 export function buildHumanTouchPrompt(text, analysis, options = {}) {
-  const voiceObj = HOUSE_VOICES.find(v => v.id === options.voice) ?? HOUSE_VOICES[0];
+  const docType = options.docType === 'dissertation' || analysis.docType === 'dissertation' ? 'dissertation' : 'article';
+  const defaultVoiceId = docType === 'dissertation' ? 'academic' : 'authoritative';
+  const voiceObj = HOUSE_VOICES.find(v => v.id === (options.voice || defaultVoiceId)) ?? HOUSE_VOICES[0];
   const houseSample = (options.houseSample ?? '').trim();
   const houseDomains = options.houseDomains?.length
     ? options.houseDomains.join(', ')
@@ -211,72 +301,75 @@ export function buildHumanTouchPrompt(text, analysis, options = {}) {
 
   const issues = [];
   if (analysis.countsByCategory.opener > 0) {
-    issues.push(`- Cut hollow openers and rewrite any AI-template headline (${analysis.countsByCategory.opener} flagged). Open directly on a specific claim, fact, or scene.`);
+    issues.push(`- Cut hollow openers (${analysis.countsByCategory.opener} flagged). Open directly on a specific claim, finding, or argument.`);
   }
   if (analysis.countsByCategory.powerWord > 0) {
-    issues.push(`- Remove inflated power words, clichés, formal transitions, and vague intensifiers (${analysis.countsByCategory.powerWord} flagged: e.g. revolutionize, leverage, unlock, delve, navigate, seamless, robust, scalable, cutting-edge, game-changer, transformative, pivotal, testament, furthermore, moreover, in conclusion).`);
+    issues.push(`- Remove inflated power words, clichés, formal transitions, and vague intensifiers (${analysis.countsByCategory.powerWord} flagged: revolutionize, leverage, unlock, delve, navigate, seamless, robust, scalable, cutting-edge, game-changer, transformative, pivotal, testament, furthermore, moreover, in conclusion).`);
   }
   if (analysis.rhythm.flatRuns.length > 0 || !analysis.rhythm.hasShortSentence || !analysis.rhythm.hasLongSentence) {
-    issues.push(`- Fix flat sentence rhythm (current burstiness ${analysis.rhythm.burstiness.toFixed(2)}, ${analysis.rhythm.flatRuns.length} flat 3+ sentence runs). Follow the short-long-short rule: never stack three sentences of similar length, include punchy sentences under 8 words alongside clean 25+ word sentences, and vary paragraph lengths.`);
+    issues.push(`- Fix uniform sentence rhythm (burstiness ${analysis.rhythm.burstiness.toFixed(2)}, ${analysis.rhythm.flatRuns.length} flat 3+ sentence runs). Apply the short-long-short rule: mix crisp short sentences (<8 words) with clean complex sentences (25+ words), and vary paragraph lengths.`);
   }
   if (analysis.countsByCategory.symmetry > 0 || analysis.emDashes.overBudget) {
-    issues.push(`- Break symmetric AI structures: eliminate "not just X — it's Y", "it's not about X, it's about Y", tricolons ("A, B, and C"), parallel paragraph openers, and keep em-dashes strictly under 3 per 500 words (currently ${analysis.emDashes.count}).`);
+    issues.push(`- Break symmetric AI structures: remove "not just X — it's Y", "it's not about X, it's about Y", tricolons ("A, B, and C"), parallel paragraph openers, and keep em-dashes strictly under 3 per 500 words (currently ${analysis.emDashes.count}).`);
   }
   if (analysis.voiceSignals.hedgingCount > 0 || analysis.factCheck.vague.length > 0) {
-    issues.push(`- Drop "both-sides" hedging and vague attributions ("studies show", "experts agree"). Make the point of view unmistakable by paragraph two.`);
-  }
-  if (analysis.links.external.length < 3 || analysis.links.internal.length < 1 || analysis.links.badAnchors.length > 0) {
-    issues.push(`- Sourcing hygiene: NEVER invent statistics, quotes, or fake URLs. Where a claim needs a verified primary source or an internal link (${houseDomains}), insert a clear placeholder like [LINK: primary source] or [INTERNAL LINK: topic] with descriptive anchor text (never "click here" or "read more").`);
+    issues.push(`- Eliminate hollow hedging and vague attributions ("studies show", "experts agree"). Replace vague attributions with [CITE SOURCE] if no author is already named.`);
   }
 
   const parts = [
-    'You are a senior human editor applying "The Human Touch" editing system. Rewrite the draft below so it reads like a real person with lived perspective wrote it — while preserving every factual claim and NEVER inventing statistics, quotes, or URLs.',
+    docType === 'dissertation'
+      ? 'You are a senior academic editor applying "The Human Touch" editing system to an academic dissertation/research paper. Rewrite the text below so it reads with authentic human scholarly cadence while preserving 100% of the intellectual argument, methodology, numbers, and citations.'
+      : 'You are a senior human editor applying "The Human Touch" editing system. Rewrite the draft below so it reads like a real person with lived perspective wrote it — while preserving every factual claim and NEVER inventing statistics, quotes, or URLs.',
     '',
-    `Target house voice: ${voiceObj.label} — ${voiceObj.description}`,
-    'Hold this single register throughout; do not drift between registers.',
-    'You may break minor grammar rules deliberately for natural voice (starting a sentence with "And" or "But", using contractions, or an occasional crisp fragment for emphasis).',
+    `Target voice register: ${voiceObj.label} — ${voiceObj.description}`,
+    'Hold this single register consistently across the entire section.',
+    docType === 'dissertation'
+      ? 'STRICT ACADEMIC INTEGRITY RULES:\n- Preserve EVERY in-text citation verbatim — e.g. (Author, Year), (Smith & Mensah, 2022), [12]. Never alter, drop, or fabricate any citation.\n- Preserve all numbers, p-values, sample sizes, dates, and technical terms exactly.\n- Maintain scholarly precision without robotic filler, inflated adjectives, or symmetrical LLM phrasing.'
+      : `Sourcing rule: NEVER invent statistics, quotes, or URLs. Where a claim needs a verified primary source or internal link (${houseDomains}), insert a clear cue like [LINK: primary source] or [INTERNAL LINK: topic].`,
     '',
-    'Specific issues detected in this draft that you MUST fix:',
-    ...(issues.length ? issues : ['- Tighten prose, sharpen rhythm (short-long-short), and eliminate any subtle AI phrasing.']),
+    'Specific AI tells detected in this text that you MUST fix:',
+    ...(issues.length ? issues : ['- Vary sentence length (short-long-short), tighten passive boilerplate, and remove subtle AI phrasing.']),
     '',
-    'Non-negotiable rule: Do NOT hallucinate numbers, dates, quotes, people, or URLs. If an experiential detail or primary source is missing, insert a concise editor cue like [ADD SPECIFIC EXAMPLE] or [VERIFY SOURCE].',
-    'Return ONLY the rewritten article text (preserve markdown headings/links if present), with no preamble or commentary.'
+    'Return ONLY the rewritten text (preserving headings, paragraph breaks, and citations/links), with zero preamble or commentary.'
   ];
 
   if (houseSample) {
-    parts.push('', 'Reference sample of our house voice (match this cadence and register):', '"""', houseSample.slice(0, 1500), '"""');
+    parts.push('', 'Reference sample of the author\'s real voice (match this cadence):', '"""', houseSample.slice(0, 1500), '"""');
   }
 
-  parts.push('', 'Draft to edit:', '"""', text, '"""');
+  parts.push('', 'Text to humanize:', '"""', text, '"""');
   return parts.join('\n');
 }
 
 /**
- * Optional browser-direct Gemini rewrite using the user's own API key (BYOK).
+ * Single Gemini REST request (BYOK).
  */
 export async function rewriteWithGemini({
   apiKey,
   model = 'gemini-2.5-flash',
   text,
   analysis,
-  voice = 'authoritative',
+  voice,
+  docType,
   houseSample = '',
-  houseDomains = []
+  houseDomains = [],
+  signal
 }) {
   const cleanKey = (apiKey ?? '').trim();
   if (!cleanKey) {
-    throw new Error('Add your Gemini API key in AI Assist settings to run live AI rewrites, or copy the prompt instead.');
+    throw new Error('Add your Gemini API key to run live AI rewrites, or use the free Local Humanize / Copy Prompt options.');
   }
-  const prompt = buildHumanTouchPrompt(text, analysis, { voice, houseSample, houseDomains });
+  const prompt = buildHumanTouchPrompt(text, analysis, { voice, docType, houseSample, houseDomains });
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cleanKey)}`;
 
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    signal,
     body: JSON.stringify({
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
       generationConfig: {
-        temperature: 0.75
+        temperature: docType === 'dissertation' ? 0.6 : 0.75
       }
     })
   });
@@ -295,7 +388,52 @@ export async function rewriteWithGemini({
   const data = await response.json();
   const output = data?.candidates?.[0]?.content?.parts?.map(p => p.text ?? '').join('').trim();
   if (!output) {
-    throw new Error('Gemini returned an empty response. Try again or check your model selection.');
+    throw new Error('Gemini returned an empty response. Try again or switch models.');
   }
   return output;
+}
+
+/**
+ * Chunked passage-by-passage Gemini humanizer built to handle full dissertations cleanly.
+ */
+export async function rewriteWithGeminiChunked({
+  apiKey,
+  model = 'gemini-2.5-flash',
+  text,
+  analysis,
+  voice,
+  docType,
+  houseSample = '',
+  houseDomains = [],
+  maxWordsPerChunk = 850,
+  onProgress = () => {},
+  signal
+}) {
+  const chunks = splitIntoChunks(text, maxWordsPerChunk);
+  const rewrittenChunks = [];
+
+  for (let i = 0; i < chunks.length; i++) {
+    onProgress({ current: i + 1, total: chunks.length });
+    const chunkAnalysis =
+      chunks.length === 1
+        ? analysis
+        : analyzeHumanTouch(chunks[i], { docType, houseDomains });
+    const out = await rewriteWithGemini({
+      apiKey,
+      model,
+      text: chunks[i],
+      analysis: chunkAnalysis,
+      voice,
+      docType,
+      houseSample,
+      houseDomains,
+      signal
+    });
+    rewrittenChunks.push(out);
+  }
+
+  return {
+    text: rewrittenChunks.join('\n\n'),
+    chunksProcessed: chunks.length
+  };
 }

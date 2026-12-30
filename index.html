@@ -58,8 +58,12 @@
             </p>
           </div>
           <div class="masthead-actions">
-            <button type="button" id="load-sample" class="btn btn-secondary">Load sample AI draft</button>
-            <label class="btn btn-secondary upload-btn">
+            <div class="segmented" role="group" aria-label="Document mode">
+              <button type="button" class="seg-btn active" data-doc-type="article" aria-pressed="true">Article / Blog</button>
+              <button type="button" class="seg-btn" data-doc-type="dissertation" aria-pressed="false">Dissertation / Academic</button>
+            </div>
+            <button type="button" id="load-sample" class="btn btn-secondary btn-sm">Load sample</button>
+            <label class="btn btn-secondary btn-sm upload-btn">
               Upload .txt / .docx
               <input id="document" type="file" accept=".txt,.docx,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
             </label>
@@ -238,13 +242,16 @@
           <aside class="card inspector" aria-label="Editorial analysis inspector">
             <div class="sub-tabs inspector-tabs" role="tablist" aria-label="Inspector panels">
               <button type="button" role="tab" id="insptab-tells" aria-selected="true" data-inspector="tells">
-                Tells &amp; Fixes <span id="insp-tells-count" class="mini-count">0</span>
+                Tells <span id="insp-tells-count" class="mini-count">0</span>
+              </button>
+              <button type="button" role="tab" id="insptab-humanize" aria-selected="false" data-inspector="humanize">
+                Humanize
               </button>
               <button type="button" role="tab" id="insptab-facts" aria-selected="false" data-inspector="facts">
                 Fact-Check <span id="insp-facts-count" class="mini-count">0</span>
               </button>
               <button type="button" role="tab" id="insptab-neural" aria-selected="false" data-inspector="neural">
-                Neural Scan
+                Neural
               </button>
             </div>
 
@@ -285,7 +292,60 @@
               </div>
             </div>
 
-            <!-- INSPECTOR 2: FACT-CHECK & SOURCING -->
+            <!-- INSPECTOR 2: GUIDED HUMANIZER -->
+            <div id="inspector-humanize" role="tabpanel" aria-labelledby="insptab-humanize" hidden="until-found">
+              <div class="inspector-body humanize-stack">
+                <section class="hum-card">
+                  <div class="hum-head">
+                    <h3>1. Instant Local Humanize</h3>
+                    <span class="badge-subtle">100% offline · Free</span>
+                  </div>
+                  <p class="detail">Cleans mechanical AI filler, power words, excess em-dashes, robotic tricolons, and flat sentence runs right in your browser.</p>
+                  <div class="hum-checks">
+                    <label class="checkbox-inline"><input id="opt-trim-tricolons" type="checkbox" checked><span>Trim 3-item AI tricolons</span></label>
+                    <label class="checkbox-inline"><input id="opt-break-rhythm" type="checkbox" checked><span>Split flat compound runs</span></label>
+                  </div>
+                  <button type="button" id="run-local-humanize" class="btn btn-accent btn-sm" disabled>Run Local Humanize</button>
+                </section>
+
+                <section class="hum-card">
+                  <div class="hum-head">
+                    <h3>2. Full AI Humanize (Chunked)</h3>
+                    <span class="badge-subtle">Built for dissertations</span>
+                  </div>
+                  <p class="detail">
+                    Rewrites entire paragraphs &amp; breaks RoBERTa patterns section-by-section (~850 words/chunk) while strictly preserving citations <code>(Author, Year)</code> and numbers. Needs a free <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Gemini API key</a> (stays in your browser).
+                  </p>
+                  <div class="key-row">
+                    <input id="quick-gemini-key" type="password" class="text-input" placeholder="Paste Gemini API key (AIza…)" autocomplete="off">
+                    <select id="quick-gemini-model" class="select-input" aria-label="Gemini rewrite model">
+                      <option value="gemini-2.5-flash" selected>2.5 Flash</option>
+                      <option value="gemini-2.5-pro">2.5 Pro</option>
+                    </select>
+                  </div>
+                  <div class="hum-actions">
+                    <button type="button" id="run-chunked-ai" class="btn btn-accent btn-sm" disabled>Humanize full draft</button>
+                    <button type="button" id="cancel-chunked-ai" class="btn btn-ghost btn-sm" hidden>Cancel</button>
+                  </div>
+                  <p id="ai-humanize-status" class="detail" hidden></p>
+                  <progress id="ai-humanize-progress" aria-label="AI humanize progress" hidden></progress>
+                </section>
+
+                <section class="hum-card">
+                  <div class="hum-head">
+                    <h3>3. Zero-Key Prompt &amp; Paste-Back</h3>
+                    <span class="badge-subtle">Use with any AI</span>
+                  </div>
+                  <p class="detail">No API key? Copy Checkam's tailored prompt (calibrated to your document mode &amp; flagged tells), run it in ChatGPT/Claude/Gemini, then paste the result below to inspect the live diff &amp; re-scan.</p>
+                  <button type="button" id="hum-copy-prompt" class="btn btn-secondary btn-sm" disabled>Copy tailored Human Touch prompt</button>
+                  <label for="paste-back-input" class="visually-hidden">Paste humanized draft here</label>
+                  <textarea id="paste-back-input" class="text-area-sm" rows="3" placeholder="Paste your rewritten text back here to view the diff &amp; re-check…"></textarea>
+                  <button type="button" id="apply-paste-back" class="btn btn-secondary btn-sm" disabled>Apply &amp; compare diff</button>
+                </section>
+              </div>
+            </div>
+
+            <!-- INSPECTOR 3: FACT-CHECK & SOURCING -->
             <div id="inspector-facts" role="tabpanel" aria-labelledby="insptab-facts" hidden="until-found">
               <div class="inspector-body">
                 <p class="detail fact-motto">Treat anything specific and falsifiable in an AI draft as a hypothesis until you've verified it.</p>

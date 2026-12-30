@@ -229,6 +229,33 @@ function extractLinks(text, houseDomains) {
   return links;
 }
 
+function extractAcademicCitations(text) {
+  const items = [];
+  const seen = new Set();
+  // APA / Harvard parenthetical citations: (Okafor, 2023), (Adeyemi & Mensah, 2022, p. 14), (World Bank, 2024; CBN, 2023)
+  const parenRe = /\([A-Z][A-Za-z'’.\-\s&]+,\s*(?:19|20)\d{2}[a-z]?(?:,\s*pp?\.\s*\d+(?:[–-]\d+)?)?(?:;\s*[A-Z][A-Za-z'’.\-\s&]+,\s*(?:19|20)\d{2}[a-z]?)*\)/g;
+  // Numeric IEEE/Vancouver citations: [1], [12], [4-7]
+  const numRe = /\[\d{1,3}(?:\s*[–-]\s*\d{1,3}|(?:\s*,\s*\d{1,3})+)?\]/g;
+
+  for (const re of [parenRe, numRe]) {
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      const value = m[0];
+      const key = `${m.index}:${value}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push({
+        id: `cit-${items.length}`,
+        value,
+        start: m.index,
+        end: m.index + value.length
+      });
+    }
+  }
+  items.sort((a, b) => a.start - b.start);
+  return { count: items.length, items };
+}
+
 function extractFactCheckItems(text, sentences) {
   const stats = [];
   const quotes = [];
@@ -414,6 +441,7 @@ function addNonOverlapping(findings, candidate) {
  */
 export function analyzeHumanTouch(rawText, options = {}) {
   const text = typeof rawText === 'string' ? rawText : '';
+  const docType = options.docType === 'dissertation' ? 'dissertation' : 'article';
   const houseDomains = options.houseDomains?.length ? options.houseDomains : DEFAULT_HOUSE_DOMAINS;
   const words = countWords(text);
   const chars = text.length;
@@ -421,6 +449,7 @@ export function analyzeHumanTouch(rawText, options = {}) {
   const { headline, subheads, bodyParagraphs } = extractBlocks(text);
   const sentences = segmentSentences(bodyParagraphs);
   const links = extractLinks(text, houseDomains);
+  const citations = extractAcademicCitations(text);
   const factCheck = extractFactCheckItems(text, sentences);
   const specificity = detectExperientialDetails(text, sentences, words);
 
@@ -947,29 +976,45 @@ export function analyzeHumanTouch(rawText, options = {}) {
 
     'outbound-links': !words
       ? { status: 'pending', detail: 'Waiting for text.' }
-      : externalLinks.length >= 3 && externalLinks.length <= 8
-        ? { status: 'pass', detail: `${externalLinks.length} outbound links detected (target: 3–6 authoritative sources).` }
-        : externalLinks.length < 3
-          ? { status: 'fail', detail: `${externalLinks.length} outbound link${externalLinks.length === 1 ? '' : 's'} found — add 3 to 6 authoritative primary-source links.` }
-          : { status: 'warn', detail: `${externalLinks.length} outbound links found (standard target is 3–6).` },
+      : docType === 'dissertation'
+        ? citations.count >= 2
+          ? { status: 'pass', detail: `${citations.count} academic in-text citations detected (e.g. ${citations.items[0].value}).` }
+          : { status: 'fail', detail: `${citations.count} in-text citation${citations.count === 1 ? '' : 's'} found — cite primary peer-reviewed or institutional sources (Author, Year).` }
+        : externalLinks.length >= 3 && externalLinks.length <= 8
+          ? { status: 'pass', detail: `${externalLinks.length} outbound links detected (target: 3–6 authoritative sources).` }
+          : externalLinks.length < 3
+            ? { status: 'fail', detail: `${externalLinks.length} outbound link${externalLinks.length === 1 ? '' : 's'} found — add 3 to 6 authoritative primary-source links.` }
+            : { status: 'warn', detail: `${externalLinks.length} outbound links found (standard target is 3–6).` },
 
     'internal-links': !words
       ? { status: 'pending', detail: 'Waiting for text.' }
-      : internalLinks.length >= 1
-        ? { status: 'pass', detail: `${internalLinks.length} internal link${internalLinks.length === 1 ? '' : 's'} to ${houseDomains.join(' / ')}.` }
-        : { status: 'fail', detail: `0 internal links to ${houseDomains.join(' / ')} — add 1–2 relevant internal links.` },
+      : docType === 'dissertation'
+        ? subheads.length >= 1
+          ? { status: 'pass', detail: `Academic mode: ${subheads.length} section heading${subheads.length === 1 ? '' : 's'} found (blog internal links not required).` }
+          : { status: 'pass', detail: 'Academic mode: blog internal links not required for dissertations.' }
+        : internalLinks.length >= 1
+          ? { status: 'pass', detail: `${internalLinks.length} internal link${internalLinks.length === 1 ? '' : 's'} to ${houseDomains.join(' / ')}.` }
+          : { status: 'fail', detail: `0 internal links to ${houseDomains.join(' / ')} — add 1–2 relevant internal links.` },
 
-    'descriptive-anchors': links.length === 0
-      ? { status: 'pending', detail: 'No hyperlinks in draft yet.' }
-      : badAnchors.length === 0
-        ? { status: 'pass', detail: 'All hyperlinks use descriptive anchor text.' }
-        : { status: 'fail', detail: `${badAnchors.length} generic or bare URL anchor${badAnchors.length === 1 ? '' : 's'} found ("click here", "read more", or raw URL).` },
+    'descriptive-anchors':
+      docType === 'dissertation' && links.length === 0
+        ? { status: 'pass', detail: 'Academic mode: no web hyperlinks required.' }
+        : links.length === 0
+          ? { status: 'pending', detail: 'No hyperlinks in draft yet.' }
+          : badAnchors.length === 0
+            ? { status: 'pass', detail: 'All hyperlinks use descriptive anchor text.' }
+            : { status: 'fail', detail: `${badAnchors.length} generic or bare URL anchor${badAnchors.length === 1 ? '' : 's'} found ("click here", "read more", or raw URL).` },
 
     'headline-rewritten': !headline
-      ? { status: 'pending', detail: 'No headline detected (add a # Headline on line 1 to check it).' }
+      ? {
+          status: docType === 'dissertation' ? 'pass' : 'pending',
+          detail: docType === 'dissertation'
+            ? 'No blog headline required; add a # Chapter / Section title to check it.'
+            : 'No headline detected (add a # Headline on line 1 to check it).'
+        }
       : !headlineIsAiDefault
-        ? { status: 'pass', detail: 'Headline avoids standard AI defaults like "The Ultimate Guide to…".' }
-        : { status: 'fail', detail: `Headline matches an AI template: "${headline.headingText}". Rewrite it.` },
+        ? { status: 'pass', detail: 'Title avoids standard AI defaults like "The Ultimate Guide to…".' }
+        : { status: 'fail', detail: `Title matches an AI template: "${headline.headingText}". Rewrite it.` },
 
     'conclusion-clean': bodyParagraphs.length === 0
       ? { status: 'pending', detail: 'Waiting for text.' }
@@ -978,10 +1023,21 @@ export function analyzeHumanTouch(rawText, options = {}) {
         : { status: 'fail', detail: 'Final paragraph opens with "In conclusion" or "In summary". Cut it.' }
   };
 
-  const checklist = CHECKLIST_SPEC.map(item => ({
-    ...item,
-    ...(item.auto ? autoChecks[item.id] : { status: 'manual', detail: 'Human editorial verification required.' })
-  }));
+  const checklist = CHECKLIST_SPEC.map(item => {
+    let labelText = item.text;
+    if (docType === 'dissertation') {
+      if (item.id === 'outbound-links') {
+        labelText = 'In-text citations added pointing to peer-reviewed studies or primary sources (Author, Year)';
+      } else if (item.id === 'internal-links') {
+        labelText = 'Chapter and section structure is clear (internal blog links not required)';
+      }
+    }
+    return {
+      ...item,
+      text: labelText,
+      ...(item.auto ? autoChecks[item.id] : { status: 'manual', detail: 'Human editorial verification required.' })
+    };
+  });
 
   // Compute Human Touch Score (0-100)
   let humanScore = 100;
@@ -995,7 +1051,14 @@ export function analyzeHumanTouch(rawText, options = {}) {
     const symmetryPenalty = Math.min(18, symmetryPairCount * 7 + tricolons.length * 3.5 + parallelParagraphRuns.length * 5 + (emDashOverBudget ? 5 : 0));
     const rhythmPenalty = Math.min(18, flatRuns.length * 6 + (sentences.length >= 4 && !hasShortSentence ? 5 : 0) + (sentences.length >= 5 && burstiness < 0.28 ? 6 : 0) + (!paragraphsVary ? 4 : 0));
     const voicePenalty = Math.min(16, hedgingMatches.length * 4.5 + factCheck.vague.length * 5 + badAnchors.length * 3 + (!specificity.meetsFloor && words >= 150 ? 6 : 0));
-    const linkPenalty = words >= 200 ? (externalLinks.length === 0 ? 5 : 0) + (internalLinks.length === 0 ? 3 : 0) : 0;
+    const linkPenalty =
+      docType === 'dissertation'
+        ? words >= 250 && citations.count === 0
+          ? 5
+          : 0
+        : words >= 200
+          ? (externalLinks.length === 0 ? 5 : 0) + (internalLinks.length === 0 ? 3 : 0)
+          : 0;
     const repetitionPenalty = Math.min(8, repetitionFindings.length * 3);
 
     humanScore = Math.round(
@@ -1038,6 +1101,7 @@ export function analyzeHumanTouch(rawText, options = {}) {
   });
 
   return {
+    docType,
     words,
     chars,
     readingMinutes: Math.max(1, Math.round(words / 220)),
@@ -1080,6 +1144,7 @@ export function analyzeHumanTouch(rawText, options = {}) {
       badAnchors,
       houseDomains
     },
+    citations,
     factCheck,
     findings,
     countsByCategory,
