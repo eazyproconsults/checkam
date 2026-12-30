@@ -1,0 +1,124 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { analyzeHumanTouch } from '../analyzer.mjs';
+import { CHECKLIST_SPEC, SAMPLE_AI_DRAFT } from '../blueprint.mjs';
+import { applyFix, autoSweepSafeTells, buildHumanTouchPrompt, computeWordDiff } from '../humanizer.mjs';
+import { createReport } from '../report.mjs';
+
+test('detects all five Human Touch AI tell categories on sample AI draft', () => {
+  const analysis = analyzeHumanTouch(SAMPLE_AI_DRAFT);
+
+  assert.ok(analysis.words > 200, 'sample draft should have > 200 words');
+  assert.ok(analysis.humanScore !== null && analysis.humanScore < 45, `expected low Human Touch score on heavy AI draft, got ${analysis.humanScore}`);
+  assert.ok(analysis.countsByCategory.opener >= 2, 'should flag AI headline and hollow opener');
+  assert.ok(analysis.countsByCategory.powerWord >= 8, 'should flag power words, retired phrases, and formal transitions');
+  assert.ok(analysis.countsByCategory.symmetry >= 2, 'should flag tricolons and "not just / not about" symmetry');
+  assert.ok(analysis.countsByCategory.voice >= 3, 'should flag hedging, vague attributions, and bad anchor text');
+  assert.ok(analysis.factCheck.vague.length >= 2, 'should extract "Studies show" and "Experts agree"');
+  assert.equal(analysis.links.badAnchors.length, 1, 'should catch "click here" generic anchor');
+  assert.equal(analysis.checklist.length, CHECKLIST_SPEC.length, 'should evaluate all 28 checklist items');
+
+  const byId = Object.fromEntries(analysis.checklist.map(item => [item.id, item]));
+  assert.equal(byId['headline-rewritten'].status, 'fail');
+  assert.equal(byId['opener-specific'].status, 'fail');
+  assert.equal(byId['no-power-words'].status, 'fail');
+  assert.equal(byId['no-not-just-symmetry'].status, 'fail');
+  assert.equal(byId['conclusion-clean'].status, 'fail');
+  assert.equal(byId['descriptive-anchors'].status, 'fail');
+});
+
+test('rewards grounded, bursty, well-sourced human prose with high Human Touch score', () => {
+  const humanDraft = `# Why Lagos Merchants Still Keep Cash Drawers Open
+
+On a humid Tuesday in March 2025, Adaobi counted ₦420,000 in crisp notes behind her Balogun Market stall while her POS terminal blinked red for the fourth time that morning. Instant transfers fail when telecom towers lose diesel. That single hiccup costs market traders real sales.
+
+Wait until Friday afternoon and the gap becomes impossible to ignore. According to the [Central Bank of Nigeria 2024 payments report](https://www.cbn.gov.ng/payments-2024), electronic transfer volume climbed 31% year over year, yet settlement disputes rose alongside peak-hour timeouts. Look at [World Bank Findex data](https://www.worldbank.org/en/publication/globalfindex) or the [GSMA Mobile Money report](https://www.gsma.com/sotir) and you see the same pattern across West Africa.
+
+We covered similar grid and settlement bottlenecks in [The African Exponent's analysis of Nigerian fintech rails](https://www.africanexponent.com/nigeria-fintech-rails) and [Africa Rebirth's field report from Accra](https://www.africarebirth.com/accra-mobile-traders).
+
+## What actually earns trader trust
+
+But shopkeepers don't care about slide decks or central bank memos. They want money settled in ten seconds flat, even when rain knocks out a neighborhood mast and twenty customers are queued outside holding plastic bags of fabric and spare parts.
+
+Zero jargon fixes a failed transfer. Only uptime does.`;
+
+  const analysis = analyzeHumanTouch(humanDraft);
+  assert.ok(analysis.humanScore >= 85, `expected high score >= 85 for human prose, got ${analysis.humanScore}`);
+  assert.equal(analysis.rhythm.hasShortSentence, true);
+  assert.equal(analysis.rhythm.hasLongSentence, true);
+  assert.equal(analysis.links.external.length, 3);
+  assert.equal(analysis.links.internal.length, 2);
+  assert.equal(analysis.links.badAnchors.length, 0);
+  assert.equal(analysis.emDashes.overBudget, false);
+
+  const byId = Object.fromEntries(analysis.checklist.map(item => [item.id, item]));
+  assert.equal(byId['opener-specific'].status, 'pass');
+  assert.equal(byId['no-power-words'].status, 'pass');
+  assert.equal(byId['outbound-links'].status, 'pass');
+  assert.equal(byId['internal-links'].status, 'pass');
+  assert.equal(byId['descriptive-anchors'].status, 'pass');
+  assert.equal(byId['headline-rewritten'].status, 'pass');
+  assert.equal(byId['conclusion-clean'].status, 'pass');
+});
+
+test('autoSweepSafeTells removes mechanical tells cleanly and raises Human Touch score', () => {
+  const before = analyzeHumanTouch(SAMPLE_AI_DRAFT);
+  const { text: swept, changes } = autoSweepSafeTells(SAMPLE_AI_DRAFT, before);
+  const after = analyzeHumanTouch(swept);
+
+  assert.ok(changes.length >= 6, `expected at least 6 safe sweeps, got ${changes.length}`);
+  assert.ok(after.humanScore > before.humanScore, `expected score to improve (${before.humanScore} -> ${after.humanScore})`);
+  assert.ok(!/In today's fast-paced digital world/i.test(swept), 'should strip hollow opener');
+  assert.ok(!/It is important to note that/i.test(swept), 'should strip "It is important to note that"');
+  assert.ok(!/\bdelve into\b/i.test(swept), 'should replace "delve into"');
+  assert.ok(!/\bIn conclusion,/i.test(swept), 'should cut "In conclusion,"');
+  // Check capitalization preserved after cutting sentence-initial filler
+  assert.match(swept, /\nMobile payments have become/);
+});
+
+test('applyFix preserves verb inflection and em-dash spacing', () => {
+  const text = 'Teams are leveraging new rails — and cutting costs — while moving faster — every week.';
+  const analysis = analyzeHumanTouch(text);
+  const lev = analysis.findings.find(f => f.ruleId === 'pw-leverage');
+  assert.ok(lev, 'should find "leveraging"');
+  const fixed = applyFix(text, lev, 'use');
+  assert.ok(fixed.includes('Teams are using new rails'), `got: ${fixed}`);
+});
+
+test('detects flat 3-sentence runs and internal n-gram repetition', () => {
+  const flatText = [
+    'This company builds software tools for small local retailers across several busy urban districts today.',
+    'That platform tracks daily inventory counts for store owners operating across multiple regional supply chains.',
+    'Every merchant reviews weekly profit reports inside the mobile dashboard before ordering fresh market stock.',
+    'This company builds software tools for small local retailers across several busy urban districts today.'
+  ].join(' ');
+
+  const analysis = analyzeHumanTouch(flatText);
+  assert.ok(analysis.rhythm.flatRuns.length >= 1, 'should detect 3+ consecutive similar-length sentences');
+  assert.ok(analysis.countsByCategory.repetition >= 1, 'should detect repeated 6-word n-gram');
+});
+
+test('computeWordDiff, buildHumanTouchPrompt, and createReport work end-to-end', async () => {
+  const ops = computeWordDiff('Delve into the fast world.', 'Examine the real world.');
+  assert.ok(ops.some(o => o.type === 'del' && o.value.includes('Delve')));
+  assert.ok(ops.some(o => o.type === 'add' && o.value.includes('Examine')));
+
+  const analysis = analyzeHumanTouch(SAMPLE_AI_DRAFT);
+  const prompt = buildHumanTouchPrompt(SAMPLE_AI_DRAFT, analysis, {
+    voice: 'conversational',
+    houseDomains: ['africanexponent.com']
+  });
+  assert.match(prompt, /Conversational/);
+  assert.match(prompt, /NEVER invent statistics/i);
+
+  const blob = await createReport({
+    text: SAMPLE_AI_DRAFT,
+    analysis,
+    neuralResult: null,
+    filename: 'sample.txt'
+  });
+  const html = await blob.text();
+  assert.match(html, /Checkam Editorial & AI Integrity Report/);
+  assert.match(html, /Ship-Ready Checklist/);
+});

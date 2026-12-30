@@ -1,41 +1,455 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="studio">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Check English writing for AI signals with a browser-local model.">
-<title>Checkam — AI Writing Checker</title><link rel="stylesheet" href="style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Checkam checks English writing for AI signals and helps you humanize drafts using The Human Touch editorial blueprint — locally in your browser.">
+  <title>Checkam — AI Writing Checker &amp; Human Touch Studio</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23d3fa81'/%3E%3Cpath d='M9 16.5l5 5 9-10.5' fill='none' stroke='%23141d0c' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@600;700;800&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><div class="shell header"><a href="./" class="brand"><span class="mark" aria-hidden="true">✓</span>checkam<span class="period">.</span></a><nav aria-label="Tools"><button id="scan-tab" aria-pressed="true">Checker</button><button id="bench-tab" aria-pressed="false">Benchmark</button></nav></div></header>
-<main class="shell">
-<section class="intro"><div class="tag"><span></span> ENGLISH WRITING ANALYSIS</div><h1 id="headline">AI writing checker<span>.</span></h1><p id="subhead">Check a passage or a long document for AI-writing signals. Your text stays in your browser.</p></section>
-<div class="grid">
-<section class="card input-card" aria-label="Input">
-<div id="scan-panel">
-<div class="cardhead"><label for="writing">Your text</label><button id="clear" type="button" class="quiet">Clear</button></div>
-<textarea id="writing" placeholder="Paste English prose here…" spellcheck="false"></textarea>
-<div class="filebar"><span id="count">0 characters</span><label class="upload">Upload .txt or .docx<input id="document" type="file" accept=".txt,.docx,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label></div>
-<p id="selected" class="detail" hidden></p>
-</div>
-<div id="benchmark-panel" hidden>
-<h2>Labeled test set</h2><p>Upload English documents whose authorship you already know. Use a held-out dataset representative of the writing this checker will see.</p>
-<pre>{"label":"human","text":"…"}
-{"label":"ai","text":"…"}</pre>
-<p class="detail">Use UTF-8 JSON Lines with one document per line and at least one example of each label.</p>
-<label class="upload">Upload .jsonl<input id="dataset" type="file" accept=".jsonl,.ndjson,text/plain"></label><p id="dataset-name" class="detail" hidden></p>
-</div>
-<div class="controls"><button id="run" class="primary">Check writing</button><button id="cancel" class="quiet" hidden>Cancel</button></div>
-<p class="detail" id="input-hint">Use at least 100 words for a document-level signal. The first scan downloads the model.</p>
-</section>
-<section class="card results" aria-labelledby="results-title">
-<h2 id="results-title">Analysis</h2>
-<p id="status" role="status">Your results will appear here.</p>
-<progress id="progress" aria-label="Analysis progress" hidden></progress>
-<div id="report"></div>
-</section>
-</div>
-<section class="method"><h2>How to read the result</h2><p>Checkam scores passages using the <a href="https://huggingface.co/onnx-community/tmr-ai-text-detector-ONNX">TMR RoBERTa model</a> and combines the scores by passage length. The score describes model signals. It cannot establish authorship. The target is less than 10% for each error rate, and Checkam has yet to establish that result on a representative benchmark.</p></section>
-</main>
-<footer><div class="shell">CHECKAM <span>·</span> BROWSER-LOCAL DETECTION</div></footer>
-<script type="module" src="app.mjs"></script>
-</body></html>
+  <a href="#workspace-main" class="skip-link visually-hidden">Skip to workspace</a>
+
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a href="./" class="brand" aria-label="Checkam home">
+        <span class="brand-mark" aria-hidden="true">✓</span>
+        <span class="brand-word">checkam<span class="brand-dot">.</span></span>
+      </a>
+
+      <div class="primary-tabs" role="tablist" aria-label="Workspace sections">
+        <button type="button" role="tab" id="tab-studio" aria-selected="true" data-view="studio">
+          Studio
+        </button>
+        <button type="button" role="tab" id="tab-checklist" aria-selected="false" data-view="checklist">
+          Ship Checklist <span id="nav-checklist-badge" class="tab-pill">0/28</span>
+        </button>
+        <button type="button" role="tab" id="tab-benchmark" aria-selected="false" data-view="benchmark">
+          Benchmark
+        </button>
+      </div>
+
+      <div class="header-actions">
+        <button type="button" id="open-settings" class="btn btn-ghost">Voice &amp; AI Assist</button>
+        <button type="button" id="theme-toggle" class="btn btn-ghost" aria-label="Switch color theme">
+          <span id="theme-label">Paper mode</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="workspace-main" class="shell">
+    <!-- Live polite status announcer -->
+    <div id="live-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+    <!-- ==================== STUDIO PANEL ==================== -->
+    <div id="panel-studio" role="tabpanel" aria-labelledby="tab-studio">
+      <div class="panel-inner">
+        <section class="masthead">
+          <div class="masthead-copy">
+            <p class="eyebrow">THE HUMAN TOUCH · EDITORIAL &amp; AI INTEGRITY STUDIO</p>
+            <h1 id="headline">Check for AI tells. Edit like a human<span class="accent-dot">.</span></h1>
+            <p class="lead">
+              Spot hollow openers, power-word inflation, flat sentence rhythm, and missing sources in real time — plus run Checkam's browser-local RoBERTa AI detector. Your text stays on your device.
+            </p>
+          </div>
+          <div class="masthead-actions">
+            <button type="button" id="load-sample" class="btn btn-secondary">Load sample AI draft</button>
+            <label class="btn btn-secondary upload-btn">
+              Upload .txt / .docx
+              <input id="document" type="file" accept=".txt,.docx,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+            </label>
+          </div>
+        </section>
+
+        <!-- Live Telemetry Strip -->
+        <section class="score-strip" aria-label="Draft scores">
+          <div class="score-card score-primary">
+            <div class="score-head">
+              <span class="score-label">Human Touch Score</span>
+              <span id="verdict-pill" class="verdict-pill tone-neutral">Paste a draft</span>
+            </div>
+            <div class="score-value-row">
+              <strong id="human-score-val" class="score-number">—</strong>
+              <span class="score-denom">/ 100</span>
+            </div>
+            <div class="meter-track" aria-hidden="true">
+              <div id="human-score-bar" class="meter-fill" style="--pct: 0%;"></div>
+            </div>
+          </div>
+
+          <div class="score-card">
+            <span class="score-label">AI Tells Flagged</span>
+            <strong id="tells-count-val" class="score-number">0</strong>
+            <p id="tells-sub" class="score-sub">Openers, clichés, symmetry, hedging</p>
+          </div>
+
+          <div class="score-card">
+            <span class="score-label">Rhythm Burstiness</span>
+            <strong id="burstiness-val" class="score-number">—</strong>
+            <p id="burstiness-sub" class="score-sub">Target ≥ 0.35 · 0 flat runs</p>
+          </div>
+
+          <div class="score-card score-neural">
+            <div class="score-head">
+              <span class="score-label">Neural AI Detector</span>
+              <span id="neural-badge" class="verdict-pill tone-neutral">Not run</span>
+            </div>
+            <strong id="neural-score-val" class="score-number">—</strong>
+            <div class="neural-mini-actions">
+              <button type="button" id="run-neural-quick" class="btn btn-accent btn-sm">Run RoBERTa scan</button>
+              <button type="button" id="cancel-neural-quick" class="btn btn-ghost btn-sm" hidden>Cancel</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Main Studio 2-Column Workspace -->
+        <div class="studio-grid">
+          <!-- LEFT COLUMN: Manuscript Workbench -->
+          <section class="card workbench" aria-label="Manuscript editor">
+            <div class="workbench-top">
+              <div class="sub-tabs" role="tablist" aria-label="Manuscript view">
+                <button type="button" role="tab" id="subtab-write" aria-selected="true" data-editor-view="write">Write</button>
+                <button type="button" role="tab" id="subtab-annotated" aria-selected="false" data-editor-view="annotated">
+                  Annotated <span id="annotated-count" class="mini-count">0</span>
+                </button>
+                <button type="button" role="tab" id="subtab-diff" aria-selected="false" data-editor-view="diff">Diff</button>
+                <button type="button" role="tab" id="subtab-skim" aria-selected="false" data-editor-view="skim">Skim check</button>
+              </div>
+
+              <div class="meta-readout">
+                <span id="word-count">0 words</span>
+                <span aria-hidden="true">·</span>
+                <span id="read-time">0 min read</span>
+                <button type="button" id="clear-draft" class="btn btn-ghost btn-xs">Clear</button>
+              </div>
+            </div>
+
+            <!-- Action Toolbar -->
+            <div class="toolbar" role="toolbar" aria-label="Humanizer actions">
+              <button type="button" id="auto-sweep" class="btn btn-accent btn-sm" disabled>
+                Auto-sweep tells <span id="sweep-count" class="btn-badge" hidden>0</span>
+              </button>
+              <button type="button" id="ai-rewrite-btn" class="btn btn-secondary btn-sm" disabled>
+                AI Humanize
+              </button>
+              <button type="button" id="read-aloud-btn" class="btn btn-secondary btn-sm" disabled>
+                Read aloud
+              </button>
+              <button type="button" id="undo-btn" class="btn btn-ghost btn-sm" disabled>
+                Undo
+              </button>
+              <div class="toolbar-spacer"></div>
+              <button type="button" id="copy-prompt-btn" class="btn btn-ghost btn-xs" disabled>Copy prompt</button>
+              <button type="button" id="copy-text-btn" class="btn btn-ghost btn-xs" disabled>Copy text</button>
+              <button type="button" id="export-report-btn" class="btn btn-ghost btn-xs" disabled>Export HTML</button>
+            </div>
+
+            <p id="selected-file" class="file-banner" hidden></p>
+            <div id="action-banner" class="action-banner" role="status" hidden></div>
+
+            <!-- Read Aloud Player Bar -->
+            <div id="read-aloud-bar" class="read-aloud-bar" hidden>
+              <div class="read-aloud-info">
+                <span class="read-aloud-tag">Reading aloud</span>
+                <span id="read-aloud-sentence" class="read-aloud-preview"></span>
+              </div>
+              <div class="read-aloud-controls">
+                <label class="speed-label" for="speech-rate">Speed</label>
+                <select id="speech-rate" class="select-sm">
+                  <option value="0.9">0.9×</option>
+                  <option value="1" selected>1.0×</option>
+                  <option value="1.15">1.15×</option>
+                  <option value="1.3">1.3×</option>
+                </select>
+                <button type="button" id="read-aloud-stop" class="btn btn-ghost btn-xs">Stop</button>
+              </div>
+            </div>
+
+            <!-- VIEW 1: WRITE -->
+            <div id="editor-view-write" role="tabpanel" aria-labelledby="subtab-write">
+              <div class="editor-wrap">
+                <label for="writing" class="visually-hidden">Your article or draft</label>
+                <textarea
+                  id="writing"
+                  class="manuscript-input"
+                  placeholder="Paste your AI-assisted draft, article, newsletter, or essay here — or click 'Load sample AI draft' above to see Checkam in action…"
+                  spellcheck="true"
+                ></textarea>
+              </div>
+            </div>
+
+            <!-- VIEW 2: ANNOTATED -->
+            <div id="editor-view-annotated" role="tabpanel" aria-labelledby="subtab-annotated" hidden="until-found">
+              <div class="annotated-shell">
+                <div class="legend" aria-label="Highlight color key">
+                  <span class="legend-item"><i class="swatch cat-opener"></i> Hollow opener</span>
+                  <span class="legend-item"><i class="swatch cat-powerWord"></i> Power word / cliché</span>
+                  <span class="legend-item"><i class="swatch cat-symmetry"></i> Symmetry / em-dash</span>
+                  <span class="legend-item"><i class="swatch cat-voice"></i> Hedging / sourcing</span>
+                  <span class="legend-item"><i class="swatch cat-repetition"></i> Repetition</span>
+                </div>
+                <div id="inline-fix-drawer" class="inline-fix-drawer" hidden></div>
+                <div id="annotated-canvas" class="annotated-canvas"></div>
+              </div>
+            </div>
+
+            <!-- VIEW 3: DIFF -->
+            <div id="editor-view-diff" role="tabpanel" aria-labelledby="subtab-diff" hidden="until-found">
+              <div class="diff-shell">
+                <div class="diff-header">
+                  <span id="diff-summary" class="detail">Apply Auto-Sweep or AI Humanize to compare before and after.</span>
+                  <div class="diff-actions">
+                    <button type="button" id="revert-diff-btn" class="btn btn-ghost btn-xs" hidden>Revert to before</button>
+                  </div>
+                </div>
+                <div id="diff-canvas" class="diff-canvas"></div>
+              </div>
+            </div>
+
+            <!-- VIEW 4: SKIM CHECK -->
+            <div id="editor-view-skim" role="tabpanel" aria-labelledby="subtab-skim" hidden="until-found">
+              <div id="skim-canvas" class="skim-canvas"></div>
+            </div>
+
+            <!-- Sentence Rhythm Visualizer -->
+            <section class="rhythm-panel" aria-labelledby="rhythm-heading">
+              <div class="rhythm-head">
+                <div>
+                  <h2 id="rhythm-heading" class="section-mini-title">Sentence rhythm (Short · Long · Short)</h2>
+                  <p id="rhythm-summary" class="detail">Each bar shows a sentence's word count. Never stack three similar-length sentences back-to-back.</p>
+                </div>
+                <div class="rhythm-legend">
+                  <span class="r-key"><i class="r-dot r-short"></i> &lt;8w punch</span>
+                  <span class="r-key"><i class="r-dot r-flat"></i> Flat 3+ run</span>
+                  <span class="r-key"><i class="r-dot r-long"></i> &gt;25w long</span>
+                </div>
+              </div>
+              <div id="rhythm-chart" class="rhythm-chart" role="img" aria-label="Sentence length bar chart"></div>
+              <div id="rhythm-focus" class="rhythm-focus" hidden></div>
+            </section>
+          </section>
+
+          <!-- RIGHT COLUMN: Editorial Inspector -->
+          <aside class="card inspector" aria-label="Editorial analysis inspector">
+            <div class="sub-tabs inspector-tabs" role="tablist" aria-label="Inspector panels">
+              <button type="button" role="tab" id="insptab-tells" aria-selected="true" data-inspector="tells">
+                Tells &amp; Fixes <span id="insp-tells-count" class="mini-count">0</span>
+              </button>
+              <button type="button" role="tab" id="insptab-facts" aria-selected="false" data-inspector="facts">
+                Fact-Check <span id="insp-facts-count" class="mini-count">0</span>
+              </button>
+              <button type="button" role="tab" id="insptab-neural" aria-selected="false" data-inspector="neural">
+                Neural Scan
+              </button>
+            </div>
+
+            <!-- INSPECTOR 1: TELLS & FIXES -->
+            <div id="inspector-tells" role="tabpanel" aria-labelledby="insptab-tells">
+              <div class="inspector-body">
+                <div id="tell-filters" class="filter-row" role="group" aria-label="Filter tells by category"></div>
+                <div id="tells-list" class="tells-list"></div>
+
+                <details class="guide-accordion">
+                  <summary>Words &amp; phrases to retire (Quick reference)</summary>
+                  <div class="guide-table-wrap">
+                    <table class="mini-table">
+                      <caption class="visually-hidden">AI tells and human rewrites from The Human Touch</caption>
+                      <thead>
+                        <tr>
+                          <th scope="col">AI tell</th>
+                          <th scope="col">Human rewrite</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr><td>In today's fast-paced world,</td><td>Open on a specific fact, stat, or scene</td></tr>
+                        <tr><td>It is important to note that</td><td>Note that / or cut it</td></tr>
+                        <tr><td>Leverage cutting-edge strategies</td><td>Use [the specific tool or method]</td></tr>
+                        <tr><td>Drive meaningful results</td><td>Cut churn by 18% / shipped 2 weeks early</td></tr>
+                        <tr><td>Delve into / dive deep into</td><td>Look at / examine / take apart</td></tr>
+                        <tr><td>A testament to</td><td>Shows / proves / is evidence of</td></tr>
+                        <tr><td>Navigating the complexities of</td><td>Working through / handling</td></tr>
+                        <tr><td>Unlock the power of</td><td>Use / apply</td></tr>
+                        <tr><td>Game-changer / revolutionary</td><td>Name the actual concrete change</td></tr>
+                        <tr><td>Seamless / robust / scalable</td><td>Describe what works, for whom, when</td></tr>
+                        <tr><td>Furthermore / Moreover / In conclusion</td><td>Usually cuttable; use shorter or none</td></tr>
+                        <tr><td>It's not just X — it's Y</td><td>Pick one claim or drop the symmetry</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              </div>
+            </div>
+
+            <!-- INSPECTOR 2: FACT-CHECK & SOURCING -->
+            <div id="inspector-facts" role="tabpanel" aria-labelledby="insptab-facts" hidden="until-found">
+              <div class="inspector-body">
+                <p class="detail fact-motto">Treat anything specific and falsifiable in an AI draft as a hypothesis until you've verified it.</p>
+                <div id="links-audit" class="audit-block"></div>
+                <div id="fact-queue" class="fact-queue"></div>
+              </div>
+            </div>
+
+            <!-- INSPECTOR 3: NEURAL SCAN (TMR RoBERTa ONNX) -->
+            <div id="inspector-neural" role="tabpanel" aria-labelledby="insptab-neural" hidden="until-found">
+              <div class="inspector-body">
+                <div class="neural-card-head">
+                  <p class="detail">
+                    Runs the browser-local <a href="https://huggingface.co/onnx-community/tmr-ai-text-detector-ONNX" target="_blank" rel="noopener noreferrer">TMR RoBERTa ONNX</a> model via Transformers.js. Passages up to 512 tokens are scored locally and weighted by length. First run downloads the model once.
+                  </p>
+                  <div class="neural-controls">
+                    <button type="button" id="run-neural" class="btn btn-accent">Run neural AI scan</button>
+                    <button type="button" id="cancel-neural" class="btn btn-ghost" hidden>Cancel</button>
+                  </div>
+                </div>
+                <p id="neural-status" class="status-line" role="status">Ready to scan locally (minimum 100 words for a document-level score).</p>
+                <progress id="neural-progress" aria-label="Neural scan progress" hidden></progress>
+                <div id="neural-report"></div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== SHIP CHECKLIST PANEL ==================== -->
+    <div id="panel-checklist" role="tabpanel" aria-labelledby="tab-checklist" hidden="until-found">
+      <div class="panel-inner">
+        <section class="masthead masthead-compact">
+          <div class="masthead-copy">
+            <p class="eyebrow">SECTION 6 · ONE PASS TOP TO BOTTOM</p>
+            <h2>The ship-ready checklist</h2>
+            <p class="lead">Don't ship until every box is checked. Automated checks update live from your draft; human-judgment items stay interactive so you can sign off cleanly.</p>
+          </div>
+          <div class="masthead-actions">
+            <button type="button" id="checklist-back-studio" class="btn btn-secondary">Back to Studio</button>
+            <button type="button" id="checklist-reset-manual" class="btn btn-ghost">Reset manual ticks</button>
+          </div>
+        </section>
+
+        <section class="card checklist-summary-bar" aria-label="Checklist progress">
+          <div class="checklist-progress-text">
+            <strong id="checklist-score-text">0 of 28 checks ready</strong>
+            <span id="checklist-status-sub" class="detail">Paste a draft in Studio to auto-evaluate 19 checks instantly.</span>
+          </div>
+          <div class="meter-track checklist-meter" aria-hidden="true">
+            <div id="checklist-meter-fill" class="meter-fill" style="--pct: 0%;"></div>
+          </div>
+          <div class="filter-row" id="checklist-filters" role="group" aria-label="Filter checklist">
+            <button type="button" class="chip active" data-cl-filter="all">All</button>
+            <button type="button" class="chip" data-cl-filter="attention">Needs attention</button>
+            <button type="button" class="chip" data-cl-filter="pass">Passed</button>
+          </div>
+        </section>
+
+        <div id="checklist-groups" class="checklist-groups"></div>
+      </div>
+    </div>
+
+    <!-- ==================== BENCHMARK PANEL ==================== -->
+    <div id="panel-benchmark" role="tabpanel" aria-labelledby="tab-benchmark" hidden="until-found">
+      <div class="panel-inner">
+        <section class="masthead masthead-compact">
+          <div class="masthead-copy">
+            <p class="eyebrow">LOCAL MODEL EVALUATION</p>
+            <h2>Benchmark TMR RoBERTa</h2>
+            <p class="lead">Measure false positives, false negatives, and uncertain results against a held-out JSON Lines dataset with known authorship labels.</p>
+          </div>
+        </section>
+
+        <div class="bench-grid">
+          <section class="card">
+            <h3>Labeled test set</h3>
+            <p class="detail">Upload UTF-8 JSON Lines (`.jsonl`) with one document per line and at least one `human` and one `ai` example:</p>
+            <pre class="code-box" tabindex="0"><code>{"label":"human","text":"…"}
+{"label":"ai","text":"…"}</code></pre>
+            <div class="bench-controls">
+              <label class="btn btn-secondary upload-btn">
+                Upload .jsonl
+                <input id="dataset" type="file" accept=".jsonl,.ndjson,text/plain">
+              </label>
+              <button type="button" id="run-bench" class="btn btn-accent">Run benchmark</button>
+              <button type="button" id="cancel-bench" class="btn btn-ghost" hidden>Cancel</button>
+            </div>
+            <p id="dataset-name" class="detail" hidden></p>
+          </section>
+
+          <section class="card">
+            <h3>Benchmark results</h3>
+            <p id="bench-status" class="status-line" role="status">Upload a labelled `.jsonl` file and run the benchmark locally.</p>
+            <progress id="bench-progress" aria-label="Benchmark progress" hidden></progress>
+            <div id="bench-report"></div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <span>CHECKAM <span class="brand-dot">·</span> BROWSER-LOCAL AI DETECTION &amp; THE HUMAN TOUCH STUDIO</span>
+      <span class="footer-note">Statistical scores guide editing; they never prove authorship on their own.</span>
+    </div>
+  </footer>
+
+  <!-- ==================== VOICE & AI ASSIST DIALOG ==================== -->
+  <dialog id="settings-dialog" class="modal" aria-labelledby="settings-title" closedby="any">
+    <div class="modal-head">
+      <h2 id="settings-title">House voice, sourcing &amp; AI Assist</h2>
+      <button type="button" id="close-settings" class="btn btn-ghost btn-xs" aria-label="Close dialog">Close</button>
+    </div>
+
+    <div class="modal-body">
+      <fieldset class="field-group">
+        <legend>House voice register (§4.3)</legend>
+        <p class="detail">Pick one register and hold it across the entire article.</p>
+        <div id="voice-options" class="voice-grid"></div>
+      </fieldset>
+
+      <div class="field-group">
+        <label for="house-domains-input" class="field-label">Internal link domains (§4.5)</label>
+        <p id="domains-hint" class="detail">Comma-separated domains counted as internal links. Pre-loaded with The African Exponent and Africa Rebirth.</p>
+        <input id="house-domains-input" type="text" class="text-input" aria-describedby="domains-hint" value="africanexponent.com, africarebirth.com">
+      </div>
+
+      <div class="field-group">
+        <label for="house-sample-input" class="field-label">House voice reference sample (optional)</label>
+        <p id="sample-hint" class="detail">Paste 1–2 paragraphs from a published article so AI rewrites and prompts match your real cadence.</p>
+        <textarea id="house-sample-input" class="text-area-sm" rows="3" aria-describedby="sample-hint" placeholder="Paste a paragraph of your published writing…"></textarea>
+      </div>
+
+      <div class="field-group ai-assist-box">
+        <div class="field-label-row">
+          <label for="gemini-key-input" class="field-label">Optional Gemini API key (BYOK for live 1-click AI Humanize)</label>
+          <span class="badge-subtle">Stays in your browser</span>
+        </div>
+        <p id="key-hint" class="detail">
+          Checkam's detection, Auto-Sweep, rhythm tools, and checklist work 100% offline with zero key. Add your own Gemini API key only if you want in-app full-draft AI rewriting (calls Google's Gemini API directly from your browser).
+        </p>
+        <div class="key-row">
+          <input id="gemini-key-input" type="password" class="text-input" aria-describedby="key-hint" placeholder="AIza…" autocomplete="off">
+          <select id="gemini-model-select" class="select-input" aria-label="Gemini model">
+            <option value="gemini-2.5-flash" selected>gemini-2.5-flash</option>
+            <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+          </select>
+        </div>
+        <label class="checkbox-inline">
+          <input id="remember-key-checkbox" type="checkbox">
+          <span>Remember key in this browser's localStorage (unchecked = session only)</span>
+        </label>
+      </div>
+    </div>
+
+    <div class="modal-foot">
+      <button type="button" id="modal-copy-prompt" class="btn btn-secondary">Copy tailored rewrite prompt</button>
+      <button type="button" id="save-settings" class="btn btn-accent">Save preferences</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="app.mjs"></script>
+</body>
+</html>
