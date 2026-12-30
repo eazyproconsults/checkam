@@ -139,7 +139,8 @@ export function autoSweepSafeTells(text, analysis) {
  * 3) Optionally breaks flat 3+ sentence rhythm runs by splitting compound sentences cleanly
  */
 export function localHumanizePass(text, analysis, options = {}) {
-  const { trimTricolons = true, breakRhythm = true } = options;
+  // Trimming drops a list item, so academic text only gets it when asked for
+  const { trimTricolons = analysis.docType !== 'dissertation', breakRhythm = true } = options;
   const firstPass = autoSweepSafeTells(text, analysis);
   let updated = firstPass.text;
   const changes = [...firstPass.changes];

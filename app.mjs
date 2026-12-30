@@ -126,6 +126,8 @@ function syncDocTypeUI() {
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-pressed', String(active));
   }
+  // Off by default for dissertations, where trimming could drop real content
+  $('opt-trim-tricolons').checked = state.prefs.docType !== 'dissertation';
 }
 
 function syncQuickAiFields() {
@@ -1431,7 +1433,7 @@ async function copyTailoredPrompt() {
 function runLocalHumanize() {
   if (!state.text.trim()) return;
   const before = state.text;
-  const trimTricolons = $('opt-trim-tricolons')?.checked ?? true;
+  const trimTricolons = $('opt-trim-tricolons')?.checked;
   const breakRhythm = $('opt-break-rhythm')?.checked ?? true;
   const { text: humanized, changes } = localHumanizePass(state.text, state.analysis, {
     trimTricolons,

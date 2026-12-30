@@ -321,3 +321,11 @@ test('tricolons are advisory in dissertation mode and still scored in articles',
   const prompt = buildHumanTouchPrompt(withList, run(withList, 'dissertation'), { docType: 'dissertation' });
   assert.doesNotMatch(prompt, /tricolon/i);
 });
+
+test('localHumanizePass trims tricolons by default in articles but not in dissertations', () => {
+  const text = 'The survey covered farmers, traders, and brokers in Lagos (Okafor, 2023).';
+  const run = (docType, options) => localHumanizePass(text, analyzeHumanTouch(text, { docType }), options).text;
+  assert.equal(run('dissertation'), text);
+  assert.match(run('dissertation', { trimTricolons: true }), /farmers and brokers/);
+  assert.match(run('article'), /farmers and brokers/);
+});
