@@ -323,7 +323,7 @@ export const FORMAL_TRANSITIONS = /\b(Furthermore|Moreover|In conclusion|Additio
 export const SYMMETRY_PATTERNS = [
   {
     id: 'not-just-its',
-    regex: /\b(?:it['’]s |is |was |are |were )?not (?:just|merely|only) [^.!?\n]{2,65}(?:—|--|–|,|;)\s*(?:it['’]s|they['’]re|that['’]s|but(?: also)?)\s+[^.!?\n]{2,65}/gi,
+    regex: /\b(?:it['’]s |is |was |are |were )?not (?:just|merely|only) [^.!?\n—–]{2,65}(?:—|--|–|,|;)\s*(?:it['’]s|they['’]re|that['’]s|but(?: also)?)\s+[^.!?\n—–]{1,64}[^.!?\n—–\s]/gi,
     label: "Not just X — it's Y",
     advice: 'High-leverage AI symmetry tell. Pick one concrete claim or rewrite without the mirrored flip.'
   },

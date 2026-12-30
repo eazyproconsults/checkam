@@ -12,29 +12,43 @@ function capitalizeFirst(str) {
   return str.slice(0, idx) + str[idx].toUpperCase() + str.slice(idx + 1);
 }
 
+function inflectSingleVerb(lowerMatched, baseVerb) {
+  if (lowerMatched.endsWith('ing') && !baseVerb.endsWith('ing')) {
+    if (baseVerb.endsWith('e') && !baseVerb.endsWith('ee')) {
+      return baseVerb.slice(0, -1) + 'ing';
+    }
+    return baseVerb + 'ing';
+  }
+  if (lowerMatched.endsWith('ed') && !baseVerb.endsWith('ed')) {
+    if (/[^aeiou]y$/.test(baseVerb)) return baseVerb.slice(0, -1) + 'ied';
+    return baseVerb.endsWith('e') ? baseVerb + 'd' : baseVerb + 'ed';
+  }
+  if (lowerMatched.endsWith('es') && !baseVerb.endsWith('s')) {
+    if (/[^aeiou]y$/.test(baseVerb)) return baseVerb.slice(0, -1) + 'ies';
+    return baseVerb.endsWith('e') ? baseVerb + 's' : baseVerb + 'es';
+  }
+  if (lowerMatched.endsWith('s') && !lowerMatched.endsWith('ss') && !baseVerb.endsWith('s')) {
+    if (/[^aeiou]y$/.test(baseVerb)) return baseVerb.slice(0, -1) + 'ies';
+    return baseVerb + 's';
+  }
+  return baseVerb;
+}
+
 function matchVerbInflection(matched, replacement) {
   const lower = matched.toLowerCase();
-  if (!replacement || replacement.includes('[') || replacement.includes(' ')) {
+  if (!replacement || replacement.includes('[')) {
     return replacement;
   }
-  // Compounds such as "game-changing" are adjectives, not verb forms to mirror
+  // Compounds such as "game-changing" are adjectives/nouns, not verb forms to mirror
   if (/[- ]/.test(matched)) return replacement;
-  if (lower.endsWith('ing') && !replacement.endsWith('ing')) {
-    if (replacement.endsWith('e') && !replacement.endsWith('ee')) {
-      return replacement.slice(0, -1) + 'ing';
-    }
-    return replacement + 'ing';
+  if (replacement.includes(' ')) {
+    // Inflect the head verb of a phrasal verb (e.g. "unlocking" + "open up" -> "opening up")
+    const spaceIdx = replacement.indexOf(' ');
+    const head = replacement.slice(0, spaceIdx);
+    const rest = replacement.slice(spaceIdx);
+    return inflectSingleVerb(lower, head) + rest;
   }
-  if (lower.endsWith('ed') && !replacement.endsWith('ed')) {
-    return replacement.endsWith('e') ? replacement + 'd' : replacement + 'ed';
-  }
-  if (lower.endsWith('es') && !replacement.endsWith('s')) {
-    return replacement.endsWith('e') ? replacement + 's' : replacement + 'es';
-  }
-  if (lower.endsWith('s') && !lower.endsWith('ss') && !replacement.endsWith('s')) {
-    return replacement + 's';
-  }
-  return replacement;
+  return inflectSingleVerb(lower, replacement);
 }
 
 /**
@@ -114,11 +128,14 @@ export function autoSweepSafeTells(text, analysis) {
     if (beforeSlice !== item.finding.matchedText) continue;
     // Leave a heading alone when the cut would empty it; it needs a human rewrite
     if (item.replacement === '' && isWholeHeading(updated, item.finding)) continue;
+    const applied = item.finding.ruleId?.startsWith('pw-')
+      ? matchVerbInflection(item.finding.matchedText, item.replacement)
+      : item.replacement;
     updated = applyFix(updated, item.finding, item.replacement);
     changes.push({
       ruleId: item.finding.ruleId,
       from: item.finding.matchedText,
-      to: item.replacement === '' ? '[cut]' : item.replacement,
+      to: item.replacement === '' ? '[cut]' : (isCapitalized(item.finding.matchedText) ? capitalizeFirst(applied) : applied),
       label: item.finding.label
     });
   }
@@ -139,8 +156,8 @@ export function autoSweepSafeTells(text, analysis) {
  * 3) Optionally breaks flat 3+ sentence rhythm runs by splitting compound sentences cleanly
  */
 export function localHumanizePass(text, analysis, options = {}) {
-  // Trimming drops a list item, so academic text only gets it when asked for
-  const { trimTricolons = analysis.docType !== 'dissertation', breakRhythm = true } = options;
+  // Trimming drops a list item, so academic & general writing only get it when explicitly asked for
+  const { trimTricolons = analysis.docType === 'article', breakRhythm = true } = options;
   const firstPass = autoSweepSafeTells(text, analysis);
   let updated = firstPass.text;
   const changes = [...firstPass.changes];
