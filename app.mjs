@@ -276,6 +276,7 @@ function renderAll() {
   $('read-aloud-btn').disabled = !hasText || !('speechSynthesis' in window);
   $('copy-prompt-btn').disabled = !hasText;
   $('copy-text-btn').disabled = !hasText;
+  $('download-docx-btn').disabled = !hasText;
   $('download-txt-btn').disabled = !hasText;
   $('export-report-btn').disabled = !hasText;
   $('undo-btn').disabled = state.undoStack.length === 0;
@@ -481,6 +482,7 @@ function renderDiffView() {
   const canvas = $('diff-canvas');
   const summary = $('diff-summary');
   const revertBtn = $('revert-diff-btn');
+  const diffDocxBtn = $('diff-download-docx-btn');
   const changeListEl = $('diff-change-list');
   const onlyChanged = $('diff-only-changed')?.checked ?? true;
   canvas.replaceChildren();
@@ -489,6 +491,7 @@ function renderDiffView() {
   if (state.diffBefore === null || state.diffBefore === state.text) {
     summary.textContent = 'Apply Local Humanize, an inline fix, or AI Humanize to inspect a word-by-word before/after diff.';
     revertBtn.hidden = true;
+    diffDocxBtn.hidden = true;
     changeListEl.hidden = true;
     const p = document.createElement('p');
     p.className = 'detail';
@@ -499,6 +502,7 @@ function renderDiffView() {
 
   summary.textContent = state.diffSummary || 'Comparing previous draft against your humanized version.';
   revertBtn.hidden = false;
+  diffDocxBtn.hidden = false;
 
   if (state.diffChanges?.length) {
     changeListEl.hidden = false;
@@ -1623,6 +1627,31 @@ async function handleDocumentUpload(file) {
   }
 }
 
+async function handleDownloadDocx() {
+  if (!state.text.trim()) return;
+  const btn = $('download-docx-btn');
+  const diffBtn = $('diff-download-docx-btn');
+  btn.disabled = true;
+  if (diffBtn) diffBtn.disabled = true;
+  try {
+    const { writeWord } = await import('./word.mjs');
+    const base = state.filename.replace(/\.(docx|txt)$/i, '').replace(/[^a-z0-9-_]+/gi, '-').toLowerCase() || 'checkam-draft';
+    const blob = writeWord(state.text, { docType: state.prefs.docType });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${base}-humanized.docx`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showBanner(`Downloaded ${base}-humanized.docx (ready for Microsoft Word & Google Docs).`, 'success');
+  } catch (error) {
+    showBanner(error.message || 'Could not generate the Word (.docx) file.', 'error');
+  } finally {
+    btn.disabled = !state.analysis.words;
+    if (diffBtn) diffBtn.disabled = false;
+  }
+}
+
 function handleDownloadTxt() {
   if (!state.text.trim()) return;
   const base = state.filename.replace(/\.(docx|txt)$/i, '').replace(/[^a-z0-9-_]+/gi, '-').toLowerCase() || 'checkam-draft';
@@ -1833,6 +1862,8 @@ function init() {
     }
   });
   $('copy-prompt-btn').addEventListener('click', copyTailoredPrompt);
+  $('download-docx-btn').addEventListener('click', handleDownloadDocx);
+  $('diff-download-docx-btn').addEventListener('click', handleDownloadDocx);
   $('download-txt-btn').addEventListener('click', handleDownloadTxt);
   $('export-report-btn').addEventListener('click', handleExportReport);
 
