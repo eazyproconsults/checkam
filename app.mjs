@@ -2,6 +2,7 @@ import { analyzeHumanTouch } from './analyzer.mjs';
 import {
   CHECKLIST_SPEC,
   DEFAULT_HOUSE_DOMAINS,
+  DOCUMENT_TYPES,
   HOUSE_VOICES,
   SAMPLE_AI_DRAFT,
   SAMPLE_DISSERTATION_DRAFT,
@@ -54,6 +55,8 @@ const state = {
     docType: 'article',
     voice: 'authoritative',
     houseDomains: [...DEFAULT_HOUSE_DOMAINS],
+    generalHouseDomains: [],
+    generalLinkChecks: false,
     houseSample: '',
     geminiModel: DEFAULT_GEMINI_MODEL,
     rememberKey: false
@@ -66,11 +69,13 @@ function loadPreferences() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_PREFS_KEY) || '{}');
     if (saved.theme === 'paper' || saved.theme === 'studio') state.prefs.theme = saved.theme;
-    if (saved.docType === 'dissertation' || saved.docType === 'article') state.prefs.docType = saved.docType;
+    if (DOCUMENT_TYPES.some(t => t.id === saved.docType)) state.prefs.docType = saved.docType;
     if (HOUSE_VOICES.some(v => v.id === saved.voice)) state.prefs.voice = saved.voice;
     if (Array.isArray(saved.houseDomains) && saved.houseDomains.length) {
       state.prefs.houseDomains = saved.houseDomains;
     }
+    if (Array.isArray(saved.generalHouseDomains)) state.prefs.generalHouseDomains = saved.generalHouseDomains;
+    state.prefs.generalLinkChecks = Boolean(saved.generalLinkChecks);
     if (typeof saved.houseSample === 'string') state.prefs.houseSample = saved.houseSample;
     if (typeof saved.geminiModel === 'string') {
       state.prefs.geminiModel = normalizeGeminiModel(saved.geminiModel);
@@ -110,12 +115,19 @@ function applyTheme(theme) {
   $('theme-label').textContent = theme === 'studio' ? 'Paper mode' : 'Studio mode';
 }
 
+/** House domains for the current document type; General writer keeps its own list, empty by default. */
+function activeHouseDomains() {
+  return state.prefs.docType === 'general' ? state.prefs.generalHouseDomains : state.prefs.houseDomains;
+}
+
 function syncDocTypeUI() {
   for (const btn of document.querySelectorAll('[data-doc-type]')) {
     const active = btn.dataset.docType === state.prefs.docType;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-pressed', String(active));
   }
+  // Off by default for dissertations, where trimming could drop real content
+  $('opt-trim-tricolons').checked = state.prefs.docType !== 'dissertation';
 }
 
 function syncQuickAiFields() {
@@ -250,7 +262,8 @@ function setDraftText(nextText, { recordUndo = false, diffBaseline = null, diffN
 function runLiveAnalysis() {
   state.analysis = analyzeHumanTouch(state.text, {
     docType: state.prefs.docType,
-    houseDomains: state.prefs.houseDomains
+    houseDomains: activeHouseDomains(),
+    linkChecks: state.prefs.docType === 'general' ? state.prefs.generalLinkChecks : undefined
   });
   renderAll();
 }
@@ -856,17 +869,21 @@ function renderFactCheckInspector() {
       `${a.subheads.length} detected`,
       a.subheads.length >= 1 ? 'good' : 'neutral'
     );
+  } else if (!a.linkChecks) {
+    addAuditRow('Link checks', 'Off (turn on in settings)', 'neutral');
   } else {
     addAuditRow(
       'Outbound authoritative links',
       `${a.links.external.length} / 3–6 target`,
       a.links.external.length >= 3 ? 'good' : a.words ? 'danger' : 'neutral'
     );
-    addAuditRow(
-      `Internal links (${a.links.houseDomains.join(', ')})`,
-      `${a.links.internal.length} / 1–2 target`,
-      a.links.internal.length >= 1 ? 'good' : a.words ? 'warn' : 'neutral'
-    );
+    if (a.links.houseDomains.length) {
+      addAuditRow(
+        `Internal links (${a.links.houseDomains.join(', ')})`,
+        `${a.links.internal.length} / 1–2 target`,
+        a.links.internal.length >= 1 ? 'good' : a.words ? 'warn' : 'neutral'
+      );
+    }
     addAuditRow(
       'Descriptive anchor text',
       a.links.badAnchors.length ? `${a.links.badAnchors.length} generic/bare` : a.links.all.length ? 'All descriptive' : 'No links yet',
@@ -972,7 +989,7 @@ function renderChecklistPanel() {
       ? 'Every box is checked — this draft is ready to ship.'
       : state.analysis.words
         ? `${totalCount - passedCount} remaining before publish.`
-        : 'Paste a draft in Studio to auto-evaluate 19 checks instantly.';
+        : `Paste a draft in Studio to auto-evaluate ${state.analysis.checklist.filter(i => i.auto).length} checks instantly.`;
 
   const groups = new Map();
   for (const item of state.analysis.checklist) {
@@ -1353,7 +1370,13 @@ function renderVoiceOptions() {
 
 function openSettingsDialog() {
   renderVoiceOptions();
-  $('house-domains-input').value = state.prefs.houseDomains.join(', ');
+  const isGeneral = state.prefs.docType === 'general';
+  $('house-domains-input').value = activeHouseDomains().join(', ');
+  $('domains-hint').textContent = isGeneral
+    ? 'Comma-separated domains counted as internal links in General writer mode. Empty by default.'
+    : 'Comma-separated domains counted as internal links. Pre-loaded with The African Exponent and Africa Rebirth.';
+  $('general-link-checks-row').hidden = !isGeneral;
+  $('general-link-checks').checked = state.prefs.generalLinkChecks;
   $('house-sample-input').value = state.prefs.houseSample;
   $('gemini-key-input').value = state.geminiKey;
   $('gemini-model-select').value = state.prefs.geminiModel;
@@ -1368,7 +1391,12 @@ function commitSettingsFromDialog() {
     .value.split(',')
     .map(d => d.trim())
     .filter(Boolean);
-  state.prefs.houseDomains = parsedDomains.length ? parsedDomains : [...DEFAULT_HOUSE_DOMAINS];
+  if (state.prefs.docType === 'general') {
+    state.prefs.generalHouseDomains = parsedDomains;
+    state.prefs.generalLinkChecks = $('general-link-checks').checked;
+  } else {
+    state.prefs.houseDomains = parsedDomains.length ? parsedDomains : [...DEFAULT_HOUSE_DOMAINS];
+  }
   state.prefs.houseSample = $('house-sample-input').value.trim();
   state.prefs.geminiModel = $('gemini-model-select').value;
   state.prefs.rememberKey = $('remember-key-checkbox').checked;
@@ -1389,7 +1417,7 @@ async function copyTailoredPrompt() {
     docType: state.prefs.docType,
     voice: state.prefs.voice,
     houseSample: state.prefs.houseSample,
-    houseDomains: state.prefs.houseDomains
+    houseDomains: activeHouseDomains()
   });
   try {
     await navigator.clipboard.writeText(prompt);
@@ -1405,7 +1433,7 @@ async function copyTailoredPrompt() {
 function runLocalHumanize() {
   if (!state.text.trim()) return;
   const before = state.text;
-  const trimTricolons = $('opt-trim-tricolons')?.checked ?? true;
+  const trimTricolons = $('opt-trim-tricolons')?.checked;
   const breakRhythm = $('opt-break-rhythm')?.checked ?? true;
   const { text: humanized, changes } = localHumanizePass(state.text, state.analysis, {
     trimTricolons,
@@ -1467,7 +1495,7 @@ async function runChunkedAiHumanize() {
       voice: state.prefs.voice,
       docType: state.prefs.docType,
       houseSample: state.prefs.houseSample,
-      houseDomains: state.prefs.houseDomains,
+      houseDomains: activeHouseDomains(),
       signal: controller.signal,
       onStatus(msg) {
         statusEl.textContent = msg;
@@ -1702,20 +1730,22 @@ function init() {
   // Inspector sub-tabs
   wireTablist('.inspector [role="tab"]', tab => setInspectorView(tab.dataset.inspector));
 
-  // Document Mode switcher (Article vs Dissertation)
+  // Document Mode switcher (Article, Dissertation, or General writer)
   for (const btn of document.querySelectorAll('[data-doc-type]')) {
     btn.addEventListener('click', () => {
       const next = btn.dataset.docType;
       if (state.prefs.docType === next) return;
       state.prefs.docType = next;
-      state.prefs.voice = next === 'dissertation' ? 'academic' : 'authoritative';
+      state.prefs.voice = DOCUMENT_TYPES.find(t => t.id === next).defaultVoice;
       syncDocTypeUI();
       savePreferences();
       runLiveAnalysis();
       showBanner(
         next === 'dissertation'
           ? 'Switched to Dissertation / Academic mode (citations protected, blog link checks off).'
-          : 'Switched to Article / Blog mode (full Human Touch editorial & link checks).',
+          : next === 'general'
+            ? `Switched to General writer mode (no house domains preset, link checks ${state.prefs.generalLinkChecks ? 'on' : 'off'}).`
+            : 'Switched to Article / Blog mode (full Human Touch editorial & link checks).',
         'info',
         5000
       );

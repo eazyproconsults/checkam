@@ -1,5 +1,5 @@
 import { analyzeHumanTouch, countWords } from './analyzer.mjs';
-import { HOUSE_VOICES } from './blueprint.mjs';
+import { DOCUMENT_TYPES, HOUSE_VOICES } from './blueprint.mjs';
 
 function isCapitalized(str) {
   return /^[A-Z]/.test(str.trimStart());
@@ -17,6 +17,8 @@ function matchVerbInflection(matched, replacement) {
   if (!replacement || replacement.includes('[') || replacement.includes(' ')) {
     return replacement;
   }
+  // Compounds such as "game-changing" are adjectives, not verb forms to mirror
+  if (/[- ]/.test(matched)) return replacement;
   if (lower.endsWith('ing') && !replacement.endsWith('ing')) {
     if (replacement.endsWith('e') && !replacement.endsWith('ee')) {
       return replacement.slice(0, -1) + 'ing';
@@ -43,7 +45,8 @@ export function applyFix(text, finding, replacementValue) {
   const matched = text.slice(finding.start, finding.end);
   const after = text.slice(finding.end);
 
-  const atSentenceStart = /(?:^|[.!?\n]\s*)$/.test(before);
+  // The start of the text, a sentence, a line, or a Markdown heading's own text
+  const atSentenceStart = /(?:^|[.!?\n]\s*|(?:^|\n)#{1,6}[ \t]+)$/.test(before);
   let nextReplacement = replacementValue;
 
   if (finding.ruleId === 'em-dash-overuse') {
@@ -58,13 +61,16 @@ export function applyFix(text, finding, replacementValue) {
   }
 
   if (nextReplacement === '') {
-    let trimmedAfter = after.replace(/^[ \t]*,?[ \t]*/, '');
+    // A cut never removes a line break: put back any the match itself covered
+    const keptBreaks = matched.replace(/[^\n]/g, '');
+    let trimmedAfter = keptBreaks + after.replace(/^[ \t]*,?[ \t]*/, '');
     if (atSentenceStart) {
       trimmedAfter = capitalizeFirst(trimmedAfter);
       return before + trimmedAfter;
     }
-    const needsSpace = /[A-Za-z0-9]$/.test(before) && /^[A-Za-z0-9]/.test(trimmedAfter);
     const cleanBefore = before.replace(/[ \t]+$/, '');
+    // Keep one space between the joined halves, except before punctuation or a line break
+    const needsSpace = cleanBefore !== before && /\S$/.test(cleanBefore) && /^[^\s.,;:!?)\]]/.test(trimmedAfter);
     return cleanBefore + (needsSpace ? ' ' : '') + trimmedAfter;
   }
 
@@ -77,6 +83,13 @@ export function applyFix(text, finding, replacementValue) {
   }
 
   return before + nextReplacement + after;
+}
+
+function isWholeHeading(text, finding) {
+  const lineStart = text.lastIndexOf('\n', finding.start - 1) + 1;
+  const lineEnd = text.indexOf('\n', finding.end);
+  const rest = text.slice(finding.end, lineEnd === -1 ? text.length : lineEnd);
+  return /^#{1,6}[ \t]+$/.test(text.slice(lineStart, finding.start)) && !/[\p{L}\p{N}]/u.test(rest);
 }
 
 /**
@@ -99,6 +112,8 @@ export function autoSweepSafeTells(text, analysis) {
   for (const item of candidates) {
     const beforeSlice = updated.slice(item.finding.start, item.finding.end);
     if (beforeSlice !== item.finding.matchedText) continue;
+    // Leave a heading alone when the cut would empty it; it needs a human rewrite
+    if (item.replacement === '' && isWholeHeading(updated, item.finding)) continue;
     updated = applyFix(updated, item.finding, item.replacement);
     changes.push({
       ruleId: item.finding.ruleId,
@@ -124,7 +139,8 @@ export function autoSweepSafeTells(text, analysis) {
  * 3) Optionally breaks flat 3+ sentence rhythm runs by splitting compound sentences cleanly
  */
 export function localHumanizePass(text, analysis, options = {}) {
-  const { trimTricolons = true, breakRhythm = true } = options;
+  // Trimming drops a list item, so academic text only gets it when asked for
+  const { trimTricolons = analysis.docType !== 'dissertation', breakRhythm = true } = options;
   const firstPass = autoSweepSafeTells(text, analysis);
   let updated = firstPass.text;
   const changes = [...firstPass.changes];
@@ -132,7 +148,8 @@ export function localHumanizePass(text, analysis, options = {}) {
   if (trimTricolons) {
     const mid = analyzeHumanTouch(updated, {
       docType: analysis.docType,
-      houseDomains: analysis.links?.houseDomains
+      houseDomains: analysis.links?.houseDomains,
+      linkChecks: analysis.linkChecks
     });
     const tricolons = mid.findings
       .filter(f => f.ruleId === 'tricolon' && f.replacements?.length)
@@ -153,7 +170,8 @@ export function localHumanizePass(text, analysis, options = {}) {
   if (breakRhythm) {
     const mid = analyzeHumanTouch(updated, {
       docType: analysis.docType,
-      houseDomains: analysis.links?.houseDomains
+      houseDomains: analysis.links?.houseDomains,
+      linkChecks: analysis.linkChecks
     });
     // Pick the middle sentence of each flat run and split a clean compound clause if possible
     const splitTargets = [];
@@ -301,13 +319,17 @@ export function computeWordDiff(beforeText, afterText) {
  * and the exact tells detected in the user's current draft (Article or Dissertation mode).
  */
 export function buildHumanTouchPrompt(text, analysis, options = {}) {
-  const docType = options.docType === 'dissertation' || analysis.docType === 'dissertation' ? 'dissertation' : 'article';
-  const defaultVoiceId = docType === 'dissertation' ? 'academic' : 'authoritative';
+  const docType = analysis.docType === 'dissertation' ? 'dissertation' : options.docType ?? analysis.docType;
+  const docConfig = DOCUMENT_TYPES.find(t => t.id === docType) ?? DOCUMENT_TYPES[0];
+  const defaultVoiceId = docConfig.defaultVoice;
   const voiceObj = HOUSE_VOICES.find(v => v.id === (options.voice || defaultVoiceId)) ?? HOUSE_VOICES[0];
   const houseSample = (options.houseSample ?? '').trim();
-  const houseDomains = options.houseDomains?.length
-    ? options.houseDomains.join(', ')
-    : 'africanexponent.com, africarebirth.com';
+  const houseDomains = (options.houseDomains?.length ? options.houseDomains : docConfig.houseDomains).join(', ');
+  const sourcingCues = !analysis.linkChecks
+    ? 'Where a claim needs a verified source, insert a clear cue like [SOURCE NEEDED].'
+    : houseDomains
+      ? `Where a claim needs a verified primary source or internal link (${houseDomains}), insert a clear cue like [LINK: primary source] or [INTERNAL LINK: topic].`
+      : 'Where a claim needs a verified primary source, insert a clear cue like [LINK: primary source].';
 
   const issues = [];
   if (analysis.countsByCategory.opener > 0) {
@@ -319,8 +341,10 @@ export function buildHumanTouchPrompt(text, analysis, options = {}) {
   if (analysis.rhythm.flatRuns.length > 0 || !analysis.rhythm.hasShortSentence || !analysis.rhythm.hasLongSentence) {
     issues.push(`- Fix uniform sentence rhythm (burstiness ${analysis.rhythm.burstiness.toFixed(2)}, ${analysis.rhythm.flatRuns.length} flat 3+ sentence runs). Apply the short-long-short rule: mix crisp short sentences (<8 words) with clean complex sentences (25+ words), and vary paragraph lengths.`);
   }
-  if (analysis.countsByCategory.symmetry > 0 || analysis.emDashes.overBudget) {
-    issues.push(`- Break symmetric AI structures: remove "not just X — it's Y", "it's not about X, it's about Y", tricolons ("A, B, and C"), parallel paragraph openers, and keep em-dashes strictly under 3 per 500 words (currently ${analysis.emDashes.count}).`);
+  const mustFixSymmetry = analysis.findings.some(f => f.category === 'symmetry' && !f.advisory);
+  if (mustFixSymmetry || analysis.emDashes.overBudget) {
+    const tricolonRule = docType === 'dissertation' ? '' : ' tricolons ("A, B, and C"),';
+    issues.push(`- Break symmetric AI structures: remove "not just X — it's Y", "it's not about X, it's about Y",${tricolonRule} parallel paragraph openers, and keep em-dashes strictly under 3 per 500 words (currently ${analysis.emDashes.count}).`);
   }
   if (analysis.voiceSignals.hedgingCount > 0 || analysis.factCheck.vague.length > 0) {
     issues.push(`- Eliminate hollow hedging and vague attributions ("studies show", "experts agree"). Replace vague attributions with [CITE SOURCE] if no author is already named.`);
@@ -335,7 +359,7 @@ export function buildHumanTouchPrompt(text, analysis, options = {}) {
     'Hold this single register consistently across the entire section.',
     docType === 'dissertation'
       ? 'STRICT ACADEMIC INTEGRITY RULES:\n- Preserve EVERY in-text citation verbatim — e.g. (Author, Year), (Smith & Mensah, 2022), [12]. Never alter, drop, or fabricate any citation.\n- Preserve all numbers, p-values, sample sizes, dates, and technical terms exactly.\n- Maintain scholarly precision without robotic filler, inflated adjectives, or symmetrical LLM phrasing.'
-      : `Sourcing rule: NEVER invent statistics, quotes, or URLs. Where a claim needs a verified primary source or internal link (${houseDomains}), insert a clear cue like [LINK: primary source] or [INTERNAL LINK: topic].`,
+      : `Sourcing rule: NEVER invent statistics, quotes, or URLs. ${sourcingCues}`,
     '',
     'Specific AI tells detected in this text that you MUST fix:',
     ...(issues.length ? issues : ['- Vary sentence length (short-long-short), tighten passive boilerplate, and remove subtle AI phrasing.']),
@@ -532,7 +556,7 @@ export async function rewriteWithGeminiChunked({
     const chunkAnalysis =
       chunks.length === 1
         ? analysis
-        : analyzeHumanTouch(chunks[i], { docType, houseDomains });
+        : analyzeHumanTouch(chunks[i], { docType, houseDomains, linkChecks: analysis.linkChecks });
     const res = await rewriteWithGemini({
       apiKey,
       model: activeModel,

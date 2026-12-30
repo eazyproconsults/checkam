@@ -13,15 +13,30 @@ export const DOCUMENT_TYPES = [
     id: 'article',
     label: 'Article / Blog',
     defaultVoice: 'authoritative',
+    houseDomains: DEFAULT_HOUSE_DOMAINS,
+    linkChecks: true,
     description: 'Checks all Human Touch rules including outbound/internal links and headlines.'
   },
   {
     id: 'dissertation',
     label: 'Dissertation / Academic',
     defaultVoice: 'academic',
+    houseDomains: DEFAULT_HOUSE_DOMAINS,
+    linkChecks: true,
     description: 'Protects in-text citations (Author, Year) and swaps blog link rules for academic citation checks.'
+  },
+  {
+    id: 'general',
+    label: 'General writer',
+    defaultVoice: 'conversational',
+    houseDomains: [],
+    linkChecks: false,
+    description: 'Checks the writing itself for any kind of text. No house link domains, and link checks are off unless you turn them on.'
   }
 ];
+
+/** Checklist items that only apply when link checks are on for the document type. */
+export const LINK_CHECKLIST_IDS = ['outbound-links', 'internal-links', 'descriptive-anchors'];
 
 export const HOUSE_VOICES = [
   {
@@ -97,14 +112,14 @@ export const TELL_CATEGORIES = {
 export const HOLLOW_OPENER_PATTERNS = [
   {
     id: 'in-todays-world',
-    regex: /\bIn today['’]?s (?:fast[- ]paced |rapidly[- ]changing |global |modern |digital |interconnected |competitive )*(?:digital )?(?:world|era|landscape|economy|society|market)\s*,?/gi,
+    regex: /\bIn today['’]?s (?:fast[- ]paced |rapidly[- ]changing |global |modern |digital |interconnected |competitive )*(?:digital )?(?:world|era|landscape|economy|society|market)[ \t]*,?/gi,
     label: "In today's fast-paced / global world",
     advice: 'Cut this warm-up clause. Open directly on a specific fact, number, scene, or claim.',
     replacements: [{ label: 'Cut filler', value: '', safe: true }]
   },
   {
     id: 'ever-evolving',
-    regex: /\bIn (?:the|an) ever[- ]evolving (?:landscape|world|era|field|realm|space|industry|market)(?: of [^,.;\n]{2,45})?\s*,?/gi,
+    regex: /\bIn (?:the|an) ever[- ]evolving (?:landscape|world|era|field|realm|space|industry|market)(?: of [^,.;\n]{2,45})?[ \t]*,?/gi,
     label: 'In the ever-evolving landscape',
     advice: 'Token warm-up filler. Name the actual shift with a date, company, or metric instead.',
     replacements: [{ label: 'Cut filler', value: '', safe: true }]
@@ -121,14 +136,14 @@ export const HOLLOW_OPENER_PATTERNS = [
   },
   {
     id: 'whether-beginner-expert',
-    regex: /\bWhether you['’]re a (?:beginner|novice|newcomer|seasoned pro|small business) or an? (?:expert|veteran|pro|enterprise|seasoned professional)\s*,?/gi,
+    regex: /\bWhether you['’]re a (?:beginner|novice|newcomer|seasoned pro|small business) or an? (?:expert|veteran|pro|enterprise|seasoned professional)[ \t]*,?/gi,
     label: "Whether you're a beginner or an expert",
     advice: 'Pick one real audience and speak to them directly instead of hedging for everyone.',
     replacements: [{ label: 'Cut hedge', value: '', safe: false }]
   },
   {
     id: 'in-recent-years',
-    regex: /^(?:In recent years|Over the past few years|Throughout history|Since the dawn of)\s*,/gim,
+    regex: /^(?:In recent years|Over the past few years|Throughout history|Since the dawn of)[ \t]*,/gim,
     label: 'Generic throat-clearing opener',
     advice: 'Replace with a concrete year, event, or specific opening scene.',
     replacements: [{ label: 'Cut opener', value: '', safe: false }]
@@ -263,13 +278,15 @@ export const RETIRED_PHRASES = [
 export const POWER_WORDS = [
   { word: 'revolutionize', regex: /\brevolutioniz(?:e|es|ed|ing)\b/gi, replacements: ['reshape', 'change'], safe: true, advice: 'Name the actual operational change instead of claiming a revolution.' },
   { word: 'revolutionary', regex: /\brevolutionary\b/gi, replacements: ['new', 'unusual'], safe: false, advice: 'Name the actual change in concrete terms.' },
-  { word: 'game-changer', regex: /\bgame[- ]chang(?:er|ers|ing)\b/gi, replacements: ['turning point', 'major shift'], safe: false, advice: 'Name the actual change in concrete terms.' },
+  { word: 'game-changer', regex: /\bgame[- ]changers?\b/gi, replacements: ['turning point', 'major shift'], safe: false, advice: 'Name the actual change in concrete terms.' },
+  { word: 'game-changing', regex: /\bgame[- ]changing\b/gi, replacements: ['major', 'far-reaching'], safe: false, advice: 'Name the actual change in concrete terms.' },
   { word: 'cutting-edge', regex: /\bcutting[- ]edge\b/gi, replacements: ['modern', 'new'], safe: false, advice: 'Name the specific technology, release, or method.' },
   { word: 'unlock', regex: /\bunlock(?:s|ed|ing)?\b/gi, replacements: ['open up', 'use'], safe: true, advice: 'Replace hype verb with what actually happens.' },
   { word: 'leverage', regex: /\bleverag(?:e|es|ed|ing)\b/gi, replacements: ['use', 'apply'], safe: true, advice: 'Use plain English: "use" or "apply".' },
   { word: 'utilize', regex: /\butiliz(?:e|es|ed|ing)\b/gi, replacements: ['use', 'apply'], safe: true, advice: 'Academic AI favorite. "Use" is cleaner and more human than "utilize".' },
   { word: 'facilitate', regex: /\bfacilitat(?:e|es|ed|ing)\b/gi, replacements: ['support', 'enable'], safe: true, advice: 'Prefer direct verbs like "support", "enable", or "help".' },
-  { word: 'seamless', regex: /\bseamless(?:ly)?\b/gi, replacements: ['smooth', 'direct'], safe: true, advice: 'Describe what works, for whom, and in what conditions.' },
+  { word: 'seamlessly', regex: /\bseamlessly\b/gi, replacements: ['smoothly'], safe: true, advice: 'Describe what works, for whom, and in what conditions.' },
+  { word: 'seamless', regex: /\bseamless\b/gi, replacements: ['smooth', 'direct'], safe: true, advice: 'Describe what works, for whom, and in what conditions.' },
   { word: 'robust', regex: /\brobust\b/gi, replacements: ['reliable', 'durable'], safe: true, advice: 'Describe what makes it hold up under load or stress.' },
   { word: 'scalable', regex: /\bscalable\b/gi, replacements: ['adaptable', 'expandable'], safe: true, advice: 'Specify the scale (e.g., "handles 10x traffic" or "works across 12 markets").' },
   { word: 'pivotal', regex: /\bpivotal\b/gi, replacements: ['key', 'central'], safe: true, advice: 'Show why the moment mattered instead of labeling it pivotal.' },

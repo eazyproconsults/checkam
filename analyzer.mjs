@@ -2,10 +2,11 @@ import {
   AI_HEADLINE_PATTERNS,
   BAD_ANCHOR_PATTERNS,
   CHECKLIST_SPEC,
-  DEFAULT_HOUSE_DOMAINS,
+  DOCUMENT_TYPES,
   FORMAL_TRANSITIONS,
   HEDGING_PATTERNS,
   HOLLOW_OPENER_PATTERNS,
+  LINK_CHECKLIST_IDS,
   POWER_WORDS,
   RETIRED_PHRASES,
   SYMMETRY_PATTERNS,
@@ -445,8 +446,10 @@ function addNonOverlapping(findings, candidate) {
  */
 export function analyzeHumanTouch(rawText, options = {}) {
   const text = typeof rawText === 'string' ? rawText : '';
-  const docType = options.docType === 'dissertation' ? 'dissertation' : 'article';
-  const houseDomains = options.houseDomains?.length ? options.houseDomains : DEFAULT_HOUSE_DOMAINS;
+  const docConfig = DOCUMENT_TYPES.find(t => t.id === options.docType) ?? DOCUMENT_TYPES[0];
+  const docType = docConfig.id;
+  const houseDomains = options.houseDomains?.length ? options.houseDomains : docConfig.houseDomains;
+  const linkChecks = options.linkChecks ?? docConfig.linkChecks;
   const words = countWords(text);
   const chars = text.length;
 
@@ -619,6 +622,8 @@ export function analyzeHumanTouch(rawText, options = {}) {
   const tricolonRegex = /\b([a-z]{3,}(?:-[a-z]+)?),\s+([a-z]{3,}(?:-[a-z]+)?),\s+and\s+([a-z]{3,}(?:-[a-z]+)?)\b/gi;
   let trm;
   const tricolons = [];
+  // Academic prose lists three items for good reason, so there the flag is a prompt to look, not a penalty
+  const tricolonsAdvisory = docType === 'dissertation';
   while ((trm = tricolonRegex.exec(text)) !== null) {
     tricolons.push({ text: trm[0], start: trm.index, end: trm.index + trm[0].length });
     addNonOverlapping(findings, {
@@ -630,8 +635,11 @@ export function analyzeHumanTouch(rawText, options = {}) {
       matchedText: trm[0],
       start: trm.index,
       end: trm.index + trm[0].length,
-      severity: 'medium',
-      advice: 'AI loves neat three-item lists. Cut to one or two concrete traits, or break the symmetry.',
+      severity: tricolonsAdvisory ? 'low' : 'medium',
+      advisory: tricolonsAdvisory,
+      advice: tricolonsAdvisory
+        ? 'Advisory only, not counted in the score. Keep the list if all three items matter; trim it if one is there for rhythm.'
+        : 'AI loves neat three-item lists. Cut to one or two concrete traits, or break the symmetry.',
       replacements: [
         { label: `Trim to "${trm[1]} and ${trm[3]}"`, value: `${trm[1]} and ${trm[3]}`, safe: false }
       ]
@@ -715,7 +723,7 @@ export function analyzeHumanTouch(rawText, options = {}) {
   // 11. Non-descriptive Anchor Text (Section 4.5 & 6)
   // In Dissertation / Academic mode, APA 7th reference lists require bare https://doi.org/... URLs.
   const badAnchors = links.filter(l => {
-    if (!l.badAnchor) return false;
+    if (!linkChecks || !l.badAnchor) return false;
     if (docType === 'dissertation' && l.kind === 'bare') return false;
     return true;
   });
@@ -1036,8 +1044,16 @@ export function analyzeHumanTouch(rawText, options = {}) {
         : { status: 'fail', detail: 'Final paragraph opens with "In conclusion" or "In summary". Cut it.' }
   };
 
-  const checklist = CHECKLIST_SPEC.map(item => {
+  const activeSpec = CHECKLIST_SPEC.filter(item => {
+    if (!LINK_CHECKLIST_IDS.includes(item.id)) return true;
+    // Internal links can't be judged without a domain to call your own
+    return linkChecks && (item.id !== 'internal-links' || houseDomains.length > 0);
+  });
+  const checklist = activeSpec.map(item => {
     let labelText = item.text;
+    if (docType === 'general' && item.id === 'internal-links') {
+      labelText = `At least one or two internal links added to ${houseDomains.join(' / ')}`;
+    }
     if (docType === 'dissertation') {
       if (item.id === 'outbound-links') {
         labelText = 'In-text citations added pointing to peer-reviewed studies or primary sources (Author, Year)';
@@ -1062,7 +1078,7 @@ export function analyzeHumanTouch(rawText, options = {}) {
     // Deductions per blueprint pillar (scaled by density so 20k-word dissertations score fairly)
     const openerPenalty = Math.min(20, (countsByCategory.opener * 10) / Math.min(rootScale, 2.2));
     const powerPenalty = Math.min(24, (powerWordCoreCount * 4.5 + fillerPhraseCount * 4 + vagueIntensifierMatches.length * 1.5) / rootScale);
-    const symmetryPenalty = Math.min(18, (symmetryPairCount * 7 + tricolons.length * 3.5 + parallelParagraphRuns.length * 5) / rootScale + (emDashOverBudget ? 5 : 0));
+    const symmetryPenalty = Math.min(18, (symmetryPairCount * 7 + (tricolonsAdvisory ? 0 : tricolons.length * 3.5) + parallelParagraphRuns.length * 5) / rootScale + (emDashOverBudget ? 5 : 0));
     const rhythmPenalty = Math.min(18, (flatRuns.length * 6) / rootScale + (sentences.length >= 4 && !hasShortSentence ? 5 : 0) + (sentences.length >= 5 && burstiness < 0.28 ? 6 : 0) + (!paragraphsVary ? 4 : 0));
     const voicePenalty = Math.min(16, (hedgingMatches.length * 4.5 + factCheck.vague.length * 5 + badAnchors.length * 3) / rootScale + (!specificity.meetsFloor && words >= 150 ? 6 : 0));
     const linkPenalty =
@@ -1070,8 +1086,8 @@ export function analyzeHumanTouch(rawText, options = {}) {
         ? words >= 250 && citations.count === 0
           ? 5
           : 0
-        : words >= 200
-          ? (externalLinks.length === 0 ? 5 : 0) + (internalLinks.length === 0 ? 3 : 0)
+        : linkChecks && words >= 200
+          ? (externalLinks.length === 0 ? 5 : 0) + (houseDomains.length > 0 && internalLinks.length === 0 ? 3 : 0)
           : 0;
     const repetitionPenalty = Math.min(8, repetitionFindings.length * 3);
 
@@ -1116,6 +1132,7 @@ export function analyzeHumanTouch(rawText, options = {}) {
 
   return {
     docType,
+    linkChecks,
     words,
     chars,
     readingMinutes: Math.max(1, Math.round(words / 220)),

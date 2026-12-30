@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { analyzeHumanTouch } from '../analyzer.mjs';
-import { CHECKLIST_SPEC, SAMPLE_AI_DRAFT, SAMPLE_DISSERTATION_DRAFT } from '../blueprint.mjs';
+import { CHECKLIST_SPEC, LINK_CHECKLIST_IDS, SAMPLE_AI_DRAFT, SAMPLE_DISSERTATION_DRAFT } from '../blueprint.mjs';
 import {
   applyFix,
   autoSweepSafeTells,
@@ -245,5 +245,87 @@ test('createWordBytes builds valid OOXML .docx archives with headings, escaping,
   assert.throws(() => createWordBytes('   '), /no text to export/i);
 });
 
+const sweep = text => autoSweepSafeTells(text, analyzeHumanTouch(text)).text;
 
+test('power-word swaps match the part of speech they replace', () => {
+  assert.equal(
+    sweep('Payments settle seamlessly on a seamless network.'),
+    'Payments settle smoothly on a smooth network.'
+  );
+  assert.equal(sweep('Seamlessly built.'), 'Smoothly built.');
 
+  const text = 'It was a game-changing launch.';
+  const finding = analyzeHumanTouch(text).findings.find(f => f.ruleId === 'pw-game-changing');
+  assert.equal(applyFix(text, finding, finding.replacements[0].value), 'It was a major launch.');
+});
+
+test('cutting a hollow opener never removes a line break or joins a heading to the next paragraph', () => {
+  assert.equal(
+    sweep("# Lending in Today's Fast-Paced World\n\nBanks lost ground in 2024."),
+    '# Lending\n\nBanks lost ground in 2024.'
+  );
+  assert.equal(sweep("# In today's world, lenders win\n\nBanks lost."), '# Lenders win\n\nBanks lost.');
+
+  // A heading that is nothing but the opener is left for a human to rewrite
+  const wholeHeading = "# In Today's Fast-Paced World\n\nBanks lost ground.";
+  assert.equal(sweep(wholeHeading), wholeHeading);
+
+  for (const text of [
+    'We lend in the ever-evolving landscape of finance\n\nBanks lost ground.',
+    "In today's world\r\nbanks lost ground.",
+    "Shops opened.\nIn today's economy\n\n\nBanks lost ground."
+  ]) {
+    assert.equal(sweep(text).split('\n').length, text.split('\n').length, JSON.stringify(text));
+  }
+
+  // Even a finding whose range covers line breaks keeps them
+  const text = 'Lending filler\n\nBanks lost.';
+  assert.equal(applyFix(text, { ruleId: 'x', start: 8, end: 16 }, ''), 'Lending\n\nBanks lost.');
+});
+
+test('mid-sentence cuts keep one space between words', () => {
+  assert.equal(sweep('Rates are very high here.'), 'Rates are high here.');
+  assert.equal(sweep('Rates rose (very fast) here.'), 'Rates rose (fast) here.');
+});
+
+test('General writer has no house domains and leaves link checks off by default', () => {
+  const draft = `${'Shops open early and people come in to buy bread. '.repeat(30)}\n\nRead https://www.africanexponent.com/x or [click here](https://example.com).`;
+  const general = analyzeHumanTouch(draft, { docType: 'general' });
+  assert.equal(general.docType, 'general');
+  assert.deepEqual(general.links.houseDomains, []);
+  assert.equal(general.links.internal.length, 0);
+  assert.equal(general.links.badAnchors.length, 0);
+  assert.equal(general.checklist.length, CHECKLIST_SPEC.length - LINK_CHECKLIST_IDS.length);
+  assert.ok(!general.checklist.some(item => LINK_CHECKLIST_IDS.includes(item.id)));
+
+  const prompt = buildHumanTouchPrompt(draft.replace('africanexponent', 'example'), general, { docType: 'general', houseDomains: [] });
+  assert.doesNotMatch(prompt, /africanexponent|africarebirth|INTERNAL LINK/);
+
+  const ids = options => analyzeHumanTouch(draft, { docType: 'general', linkChecks: true, ...options }).checklist.map(i => i.id);
+  assert.ok(ids().includes('outbound-links'));
+  assert.ok(!ids().includes('internal-links'), 'no domains means nothing to check internal links against');
+  assert.ok(ids({ houseDomains: ['example.com'] }).includes('internal-links'));
+});
+
+test('tricolons are advisory in dissertation mode and still scored in articles', () => {
+  const withList = 'The survey covered farmers, traders, and brokers in Lagos (Okafor, 2023).';
+  const withoutList = 'The survey covered farmers traders and also brokers in Lagos (Okafor, 2023).';
+  const run = (text, docType) => analyzeHumanTouch(text, { docType });
+
+  const flag = run(withList, 'dissertation').findings.find(f => f.ruleId === 'tricolon');
+  assert.equal(flag.advisory, true);
+  assert.match(flag.advice, /not counted in the score/);
+  assert.equal(run(withList, 'dissertation').humanScore, run(withoutList, 'dissertation').humanScore);
+  assert.ok(run(withList, 'article').humanScore < run(withoutList, 'article').humanScore);
+
+  const prompt = buildHumanTouchPrompt(withList, run(withList, 'dissertation'), { docType: 'dissertation' });
+  assert.doesNotMatch(prompt, /tricolon/i);
+});
+
+test('localHumanizePass trims tricolons by default in articles but not in dissertations', () => {
+  const text = 'The survey covered farmers, traders, and brokers in Lagos (Okafor, 2023).';
+  const run = (docType, options) => localHumanizePass(text, analyzeHumanTouch(text, { docType }), options).text;
+  assert.equal(run('dissertation'), text);
+  assert.match(run('dissertation', { trimTricolons: true }), /farmers and brokers/);
+  assert.match(run('article'), /farmers and brokers/);
+});
